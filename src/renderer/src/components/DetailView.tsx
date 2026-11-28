@@ -7,6 +7,9 @@ import { useTheme } from '../ThemeContext'
 import { WEEKLY_FIELD_DEFS } from '../fieldDefs'
 import { calcCreditGauge, creditGaugeMaxOf, formatCreditBalance, hasCodexCredits } from '../codexCredits'
 import { useLang } from '../LangContext'
+import { hasEnabledManualQuotas } from '../../../shared/manualQuotas'
+import { useNowTick } from '../manualQuotaText'
+import { ManualDetailSections } from './ManualQuotaViews'
 
 const HOUR = 60 * 60 * 1000
 
@@ -59,6 +62,8 @@ export function DetailView({ usage, profile, settings, lastSuccessAt, isStale, c
   const [showChart, setShowChart] = useState(false)
   const [chartDays, setChartDays] = useState(7)
   const [beta, setBeta] = useState<BetaProvidersData>({ copilot: null, codex: null })
+  // 手入力枠（Antigravity / Grok）は「何分前に確認」や期限切れが時間で変わるので、有効なときだけ毎分描き直す
+  const nowMs = useNowTick(hasEnabledManualQuotas(settings.manualQuotas))
 
   useEffect(() => {
     window.api.getBetaData().then(setBeta).catch(() => {})
@@ -199,6 +204,9 @@ export function DetailView({ usage, profile, settings, lastSuccessAt, isStale, c
           )}
         </div>
       )}
+
+      {/* Antigravity / Grok（公式画面から手入力した値） */}
+      <ManualDetailSections settings={settings} nowMs={nowMs} />
 
       {/* History */}
       <div style={{ borderTop: `1px solid ${th.borderSection}`, padding: '6px 12px' }}>

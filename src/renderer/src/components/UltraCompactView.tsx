@@ -11,6 +11,10 @@ function formatCodexWindow(minutes: number | null): string {
 import { calcPacePct } from '../paceUtil'
 import { WEEKLY_FIELD_DEFS } from '../fieldDefs'
 import { calcCreditGauge, creditGaugeMaxOf, formatCreditBalance, hasCodexCredits } from '../codexCredits'
+import { hasEnabledManualQuotas } from '../../../shared/manualQuotas'
+import { ATTENTION_COLOR, useNowTick } from '../manualQuotaText'
+import { useT } from '../LangContext'
+import { manualUltraBars } from './ManualQuotaViews'
 
 interface Props {
   usage: UsageData | null
@@ -38,6 +42,12 @@ interface BarDef {
    * 残高バーは「塗りが多い＝残っている」で意味が逆なので、警告色を当てると誤解を招く。
    */
   fixedColor?: boolean
+  /** 指定時は残り時間の代わりにこの文言を出す（手入力枠の状態） */
+  relText?: string
+  /** 公式画面から手入力した枠（点線で囲んで自動取得の値と区別する） */
+  manual?: boolean
+  /** 確認が古い・リセット済み・入力エラーなど、手入力枠で注意が要る状態 */
+  attention?: boolean
 }
 
 function formatRelCompact(iso: string | null): string {
@@ -55,6 +65,9 @@ function formatRelCompact(iso: string | null): string {
 
 export function UltraCompactView({ usage, settings, beta, isStale, ccPace }: Props) {
   const th = useTheme()
+  const t = useT()
+  // 手入力枠（Antigravity / Grok）は期限切れなどが時間で変わるので、有効なときだけ毎分描き直す
+  const nowMs = useNowTick(hasEnabledManualQuotas(settings.manualQuotas))
 
   const clickThrough = settings.window.clickThrough ?? true
   useEffect(() => {
@@ -184,6 +197,9 @@ export function UltraCompactView({ usage, settings, beta, isStale, ccPace }: Pro
     })
   }
 
+  // 手入力枠は既存の枠の後ろに並べる（main.ts の getUltraHeight も同じ順で数える）
+  barDefs.push(...manualUltraBars(settings, nowMs, t))
+
   const textStyle: React.CSSProperties = {
     position: 'absolute',
     inset: 0,
@@ -212,7 +228,7 @@ export function UltraCompactView({ usage, settings, beta, isStale, ccPace }: Pro
       <div style={{ padding: '0 4px 4px' }}>
         {barDefs.map((item, i) => {
           const barColor = item.fixedColor ? item.color : item.pct >= 90 ? '#e05a2b' : item.pct >= 70 ? '#e0a12b' : item.color
-          const rel = formatRelCompact(item.resetAt)
+          const rel = item.relText ?? formatRelCompact(item.resetAt)
           const isLast = i === barDefs.length - 1
           const pacePct = (item.resetAt && item.periodMs)
             ? calcPacePct(item.resetAt, item.periodMs, settings.pace)
@@ -228,6 +244,10 @@ export function UltraCompactView({ usage, settings, beta, isStale, ccPace }: Pro
                 background: isStale ? 'rgba(224,161,43,0.12)' : th.bgBar,
                 marginBottom: isLast ? 0 : 2,
                 boxShadow: item.warning ? 'inset 0 0 0 1px #e05a2b' : undefined,
+                ...(item.manual ? {
+                  outline: `1px dashed ${item.attention ? ATTENTION_COLOR : th.isDark ? 'rgba(255,255,255,0.45)' : 'rgba(0,0,0,0.35)'}`,
+                  outlineOffset: -1,
+                } : {}),
               }}
             >
               <div style={{
@@ -252,7 +272,7 @@ export function UltraCompactView({ usage, settings, beta, isStale, ccPace }: Pro
                 }} />
               )}
               <div style={textStyle}>
-                <span style={{ width: 24, flexShrink: 0 }}>{item.warning ? '🔥' : item.label}</span>
+                <span style={{ width: item.manual ? 34 : 24, flexShrink: 0, whiteSpace: 'nowrap' }}>{item.warning ? '🔥' : item.label}</span>
                 <span style={{ flex: 1 }} />
                 <span style={{ marginRight: 4 }}>{rel}</span>
                 <span style={{ minWidth: 26, textAlign: 'right' }}>{item.valueText ?? `${item.pct}%`}</span>

@@ -29,6 +29,7 @@ import { calculateCodexPace } from './codexPaceMeter'
 import { getPricingCatalogSnapshot, initializeModelPricing } from './modelPricing'
 import { buildLocalUsagePayload } from './localUsagePayload'
 import { displaySignature, findDisplayByOrigin, fitIntoWorkArea, upsertLayout, type DisplayInfo } from './displayLayouts'
+import { compactLabel, countHudWindows, evaluateManualQuotas, formatPercentShort, normalizeManualQuotas, type EvaluatedManualWindow } from '../shared/manualQuotas'
 
 // ---- Screenshot / Debug Mock Mode ----
 // README用スクリーンショット生成のための開発専用モード。パッケージ済みアプリでは絶対に有効化されない。
@@ -48,6 +49,27 @@ if (SCREENSHOT_MODE) {
   const posixLocale = `${SCREENSHOT_LOCALE.replace('-', '_')}.UTF-8`
   process.env.LANG = posixLocale
   process.env.LC_ALL = posixLocale
+}
+
+// ---- Isolated Dev Instance (検証用・開発専用) ----
+// 稼働中のHUD（既定の userData・ポート49485）と並べて動作確認するためのモード。パッケージ済みアプリでは無効。
+//   HUD_DEV_USER_DATA=<dir>  設定・履歴・ログをこのフォルダへ分け、外部への取得（Claude/Codex/Copilot/単価表）、
+//                            Claude Code の JSONL 読み取り、ログイン項目の同期、自動更新を止める
+//   HUD_DEV_API_PORT=<port>  ローカルAPIのポート（HUD_DEV_USER_DATA と併用）
+//   HUD_DEV_SAMPLE=1         Claude/Codex にスクリーンショット用のサンプル値を入れる（HUD_DEV_USER_DATA と併用）
+const DEV_USER_DATA = (!app.isPackaged && !SCREENSHOT_MODE) ? (process.env.HUD_DEV_USER_DATA?.trim() || null) : null
+const ISOLATED_DEV = DEV_USER_DATA !== null
+const DEV_API_PORT = ISOLATED_DEV ? parseDevPort(process.env.HUD_DEV_API_PORT) : null
+const DEV_SAMPLE = ISOLATED_DEV && process.env.HUD_DEV_SAMPLE === '1'
+if (DEV_USER_DATA) {
+  mkdirSync(DEV_USER_DATA, { recursive: true })
+  app.setPath('userData', DEV_USER_DATA)
+  app.setAppLogsPath(join(DEV_USER_DATA, 'logs'))
+}
+
+function parseDevPort(raw: string | undefined): number | null {
+  const n = Number(raw)
+  return Number.isInteger(n) && n >= 1024 && n <= 65535 ? n : null
 }
 
 const EMPTY_USAGE: UsageData = {
@@ -171,6 +193,10 @@ const ULTRA_W = 160
 const ULTRA_BAR_H = 18     // 16px bar + 2px margin
 const ULTRA_HANDLE_H = 4
 const ULTRA_PAD = 4        // bottom padding
+// Antigravity / Grok の手入力枠（renderer の ManualQuotaViews.tsx と高さを合わせる）
+const COMPACT_MANUAL_BAR_H = 50  // bar 28 + pace 4 + 確認日時・出所の行 14 + margin 4
+const DETAIL_MANUAL_CARD_H = 100 // カード1枚（2行の補足・共有枠の注記を含む）
+const DETAIL_MANUAL_SECTION_H = 24 // 「ANTIGRAVITY」「GROK」の見出しと余白
 
 function getCompactHeight(settings: Settings, ccPace?: CcPaceData | null, beta?: BetaProvidersData | null): number {
   const showFields = settings.tray.showFields ?? {}
@@ -188,7 +214,8 @@ function getCompactHeight(settings: Settings, ccPace?: CcPaceData | null, beta?:
   const ccPaceExtra = (settings.tray.show5h && ccPace?.available && ccPace.burnRateCostPerMin != null) ? COMPACT_CCPACE_H : 0
   const codexPaceExtra = (settings.codex?.enabled && (settings.tray.showCodexPrimary ?? true)
     && beta?.codex?.pace?.available && beta.codex.pace.burnRatePercentPerMin != null) ? COMPACT_CCPACE_H : 0
-  return COMPACT_BTN_H + COMPACT_BAR_H * count + COMPACT_PAD + ccPaceExtra + codexPaceExtra
+  const manualExtra = COMPACT_MANUAL_BAR_H * countHudWindows(settings.manualQuotas)
+  return COMPACT_BTN_H + COMPACT_BAR_H * count + COMPACT_PAD + ccPaceExtra + codexPaceExtra + manualExtra
 }
 
 function getDetailHeight(settings: Settings, beta?: BetaProvidersData | null): number {
@@ -198,7 +225,15 @@ function getDetailHeight(settings: Settings, beta?: BetaProvidersData | null): n
   const betaCount = (bp.copilot?.enabled ? 1 : 0) + (settings.codex?.enabled ? 2 : 0) + codexCredits
   const codexPaceExtra = beta?.codex?.pace?.available ? 18 : 0
   const resetCreditsExtra = (beta?.codex?.rateLimitResetCreditsAvailable ?? 0) > 0 ? 14 : 0
-  return DETAIL_H_BASE + betaCount * DETAIL_BETA_H + codexPaceExtra + resetCreditsExtra
+  const height = DETAIL_H_BASE + betaCount * DETAIL_BETA_H + codexPaceExtra + resetCreditsExtra
+  const manual = evaluateManualQuotas(settings.manualQuotas).hudWindows
+  if (manual.length === 0) return height
+  // 手入力枠のぶんだけ伸ばすが、画面の作業領域は超えない（はみ出した分は詳細表示の中でスクロールする）。
+  // 手入力枠が無いときの高さは従来どおり
+  const sections = new Set(manual.map(w => w.provider)).size
+  const desired = height + sections * DETAIL_MANUAL_SECTION_H + manual.length * DETAIL_MANUAL_CARD_H
+  const maxHeight = getActiveDisplayBounds().height - 40
+  return Math.max(height, Math.min(desired, maxHeight))
 }
 
 function getUltraHeight(settings: Settings, usage?: UsageData | null, beta?: BetaProvidersData | null): number {
@@ -220,7 +255,8 @@ function getUltraHeight(settings: Settings, usage?: UsageData | null, beta?: Bet
     // 残高行はクレジットを持つアカウントでのみ出るので、データ確認後にだけ数える
     if ((settings.tray.showCodexCredits ?? true) && beta?.codex?.hasCredits) count++
   }
-  count = Math.max(count, 1)
+  // 既存の枠が1本も無いときは renderer が Claude 5h を代わりに出すので1本と数え、手入力枠はその後に足す
+  count = Math.max(count, 1) + countHudWindows(settings.manualQuotas)
   return ULTRA_HANDLE_H + count * ULTRA_BAR_H - 2 + ULTRA_PAD
 }
 
@@ -501,7 +537,10 @@ function buildContextMenu(): Menu {
   items.push({ type: 'separator' })
   items.push({ label: 'Settings',         click: () => openSettingsWindow() })
   items.push({ label: 'Refresh Now',      click: () => doUpdate() })
-  items.push({ label: 'Check for Updates', click: () => { autoUpdater.checkForUpdates().catch(e => log('manual update check error:', e)) } })
+  items.push({ label: 'Check for Updates', click: () => {
+    if (ISOLATED_DEV) return
+    autoUpdater.checkForUpdates().catch(e => log('manual update check error:', e))
+  } })
 
   if (updateDownloaded) {
     items.push({ type: 'separator' })
@@ -526,12 +565,29 @@ function createTray(): void {
   tray.on('right-click', () => tray!.popUpContextMenu(buildContextMenu()))
 }
 
+/** トレイのツールチップ用の1行。手入力の値であることと、現在の値として扱えない状態を明示する */
+function formatManualTooltipLine(w: EvaluatedManualWindow): string {
+  const label = compactLabel(w)
+  switch (w.status) {
+    case 'ok': return `${label}: ${formatPercentShort(w.usedPercent ?? 0)}% used (manual)`
+    case 'stale': return `${label}: ${formatPercentShort(w.usedPercent ?? 0)}% used (manual, old)`
+    case 'expired': return `${label}: reset passed (manual)`
+    case 'missing': return `${label}: not entered (manual)`
+    case 'unknown': return `${label}: unknown (manual)`
+    case 'invalid': return `${label}: input error (manual)`
+  }
+}
+
+let lastTrayStale = false
+
 function updateTray(usage: UsageData, settings: Settings, isStale: boolean): void {
   if (!tray) return
+  lastTrayStale = isStale
 
   const showFields = settings.tray.showFields ?? {}
   const usageRecord = usage as unknown as Record<string, UsageEntry | null>
   const codex = lastBeta.codex
+  const manualLines = evaluateManualQuotas(settings.manualQuotas).hudWindows.map(formatManualTooltipLine)
 
   // Windows: バーチャートアイコンを動的生成
   // macOS:  setTitle() でメニューバーにテキスト表示（setImage は機能しない）
@@ -551,6 +607,7 @@ function updateTray(usage: UsageData, settings: Settings, isStale: boolean): voi
       parts.push(`Codex ${formatCodexWindow(codex.primaryWindowMinutes)}: ${Math.round(codex.fiveHourUtilization)}%`)
     if (settings.codex?.enabled && settings.tray.showCodexSecondary && (codex?.secondaryWindowMinutes != null || codex?.fiveHourUtilization == null) && codex)
       parts.push(`Codex ${formatCodexWindow(codex.secondaryWindowMinutes)}: ${Math.round(codex.utilization)}%`)
+    parts.push(...manualLines)
     const tip = parts.length > 0
       ? `Claude Usage HUD${isStale ? ' ⚠' : ''}\n${parts.join('\n')}`
       : 'Claude Usage HUD'
@@ -569,6 +626,7 @@ function updateTray(usage: UsageData, settings: Settings, isStale: boolean): voi
       parts.push(`Cdx${formatCodexWindow(codex.primaryWindowMinutes)}:${Math.round(codex.fiveHourUtilization)}%`)
     if (settings.codex?.enabled && settings.tray.showCodexSecondary && (codex?.secondaryWindowMinutes != null || codex?.fiveHourUtilization == null) && codex)
       parts.push(`Cdx${formatCodexWindow(codex.secondaryWindowMinutes)}:${Math.round(codex.utilization)}%`)
+    parts.push(...manualLines)
     const tip = parts.length > 0
       ? `Claude Usage HUD${isStale ? ' ⚠' : ''}\n${parts.join('\n')}`
       : 'Claude Usage HUD'
@@ -579,8 +637,24 @@ function updateTray(usage: UsageData, settings: Settings, isStale: boolean): voi
 
 // ---- Settings Window ----
 
-function openSettingsWindow(): void {
-  if (settingsWindow) { settingsWindow.focus(); return }
+/** 設定画面の中で直接開ける節（SettingsView の id と一致させる） */
+const SETTINGS_SECTIONS = new Set(['manual-quotas'])
+
+function scrollSettingsToSection(section: string): void {
+  if (!settingsWindow || settingsWindow.isDestroyed()) return
+  settingsWindow.webContents
+    .executeJavaScript(`document.getElementById(${JSON.stringify(section)})?.scrollIntoView({ block: 'start' })`)
+    .catch(() => {})
+}
+
+function openSettingsWindow(section?: string): void {
+  const target = section && SETTINGS_SECTIONS.has(section) ? section : null
+  if (settingsWindow) {
+    if (ISOLATED_DEV) settingsWindow.showInactive()
+    else settingsWindow.focus()
+    if (target) scrollSettingsToSection(target)
+    return
+  }
 
   const sw = 480
   const sh = 560
@@ -602,12 +676,17 @@ function openSettingsWindow(): void {
     }
   })
 
-  settingsWindow.once('ready-to-show', () => settingsWindow?.show())
-
+  settingsWindow.once('ready-to-show', () => {
+    // 検証用インスタンスは、利用中のアプリからフォーカスを奪わない
+    if (ISOLATED_DEV) settingsWindow?.showInactive()
+    else settingsWindow?.show()
+  })
+  // 開く節は hash で渡し、SettingsView が設定の読み込み後にスクロールする
+  const hash = target ? `/settings?section=${target}` : '/settings'
   if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
-    settingsWindow.loadURL(`${process.env['ELECTRON_RENDERER_URL']}#/settings`)
+    settingsWindow.loadURL(`${process.env['ELECTRON_RENDERER_URL']}#${hash}`)
   } else {
-    settingsWindow.loadFile(join(__dirname, '../renderer/index.html'), { hash: '/settings' })
+    settingsWindow.loadFile(join(__dirname, '../renderer/index.html'), { hash })
   }
 
   settingsWindow.on('closed', () => { settingsWindow = null })
@@ -641,7 +720,7 @@ function sendToHud(isStale: boolean): void {
 let ccPaceBootstrapAttempted = false
 
 async function updateCcPace(): Promise<void> {
-  if (SCREENSHOT_MODE) return
+  if (SCREENSHOT_MODE || ISOLATED_DEV) return
   const settings = loadSettings()
 
   // 初回起動時: 過去のJSONL+利用履歴からまとめてキャリブレーションのタネを作る
@@ -695,7 +774,7 @@ async function updateCcPace(): Promise<void> {
 }
 
 async function doUpdate(): Promise<void> {
-  if (SCREENSHOT_MODE) return
+  if (SCREENSHOT_MODE || ISOLATED_DEV) return
   const settings = loadSettings()
 
   try {
@@ -726,7 +805,7 @@ async function doUpdate(): Promise<void> {
 }
 
 async function doUpdateBeta(): Promise<void> {
-  if (SCREENSHOT_MODE) return
+  if (SCREENSHOT_MODE || ISOLATED_DEV) return
   const settings = loadSettings()
   const bp = settings.betaProviders ?? {}
   const results: BetaProvidersData = { copilot: null, codex: null }
@@ -861,12 +940,17 @@ ipcMain.handle('save-settings', (_e, settings: Settings) => {
     ultraPosition: current.window.ultraPosition,
     layouts: current.window.layouts,
   }
+  // 手入力枠は設定画面から丸ごと届く。型の合わない値だけを既定へ戻し、入力値そのものは残す
+  settings.manualQuotas = normalizeManualQuotas(settings.manualQuotas)
   saveSettings(settings)
-  app.setLoginItemSettings({
-    openAtLogin: settings.launchAtLogin ?? false,
-    ...(process.platform === 'win32' ? { path: process.execPath } : {})
-  })
+  if (!ISOLATED_DEV) {
+    app.setLoginItemSettings({
+      openAtLogin: settings.launchAtLogin ?? false,
+      ...(process.platform === 'win32' ? { path: process.execPath } : {})
+    })
+  }
   scheduleUpdates()
+  if (lastUsage) updateTray(lastUsage, loadSettings(), lastTrayStale)
   if (hudWindow && !hudWindow.isDestroyed()) {
     const s = loadSettings()
     hudWindow.setAlwaysOnTop(s.window.alwaysOnTop)
@@ -883,7 +967,7 @@ ipcMain.handle('save-settings', (_e, settings: Settings) => {
 })
 ipcMain.handle('set-view-mode', (_e, mode: ViewMode) => switchViewMode(mode))
 ipcMain.handle('refresh', () => doUpdate())
-ipcMain.handle('open-settings', () => openSettingsWindow())
+ipcMain.handle('open-settings', (_e, section?: string) => openSettingsWindow(typeof section === 'string' ? section : undefined))
 ipcMain.handle('close-hud', () => hudWindow?.hide())
 ipcMain.handle('auto-detect-token', () => getTokenFromCredentials())
 ipcMain.handle('open-external', (_e, url: string) => shell.openExternal(url))
@@ -891,10 +975,13 @@ ipcMain.handle('show-login-window', () => claudeWebFetcher.showLoginWindow())
 ipcMain.handle('hide-login-window', () => claudeWebFetcher.hideLoginWindow())
 ipcMain.handle('get-login-status', () => claudeWebFetcher.getLoginStatus())
 ipcMain.handle('get-app-version', () => app.getVersion())
-ipcMain.handle('check-for-updates', () => autoUpdater.checkForUpdates().catch(e => log('update check error:', e)))
+ipcMain.handle('check-for-updates', () => {
+  if (ISOLATED_DEV) return
+  return autoUpdater.checkForUpdates().catch(e => log('update check error:', e))
+})
 ipcMain.handle('get-pricing-catalog', () => getPricingCatalogSnapshot())
 ipcMain.handle('refresh-pricing-catalog', async () => {
-  await initializeModelPricing(app.getPath('userData'), log)
+  if (!ISOLATED_DEV) await initializeModelPricing(app.getPath('userData'), log)
   return getPricingCatalogSnapshot()
 })
 ipcMain.handle('install-update', () => quitAndInstall())
@@ -1031,7 +1118,8 @@ function setupAutoUpdater(): void {
 
 // ---- Local API Server (localhost only, for Claude Code skill integration) ----
 
-const LOCAL_API_PORT = 49485
+// 検証用インスタンス（HUD_DEV_USER_DATA）のときだけ HUD_DEV_API_PORT で変えられる
+const LOCAL_API_PORT = DEV_API_PORT ?? 49485
 
 function startLocalApiServer(): void {
   const server = createHttpServer((req: IncomingMessage, res: ServerResponse) => {
@@ -1049,6 +1137,7 @@ function startLocalApiServer(): void {
       lastUpdated: lastSuccessAt?.toISOString() ?? null,
       beta: lastBeta,
       claudePace: lastCcPace,
+      manualQuotas: loadSettings().manualQuotas,
     })))
   })
 
@@ -1346,15 +1435,26 @@ if (!gotTheLock) {
 
     // 起動時にキャッシュ済み orgUuid を復元
     const initialSettings = loadSettings()
-    await initializeModelPricing(app.getPath('userData'), log)
-    schedulePricingCatalogRefresh()
+    if (ISOLATED_DEV) {
+      log('isolated dev instance:', DEV_USER_DATA, 'port', LOCAL_API_PORT, DEV_SAMPLE ? 'with sample data' : 'without sample data')
+      if (DEV_SAMPLE) {
+        lastUsage = buildScreenshotUsage()
+        lastProfile = buildScreenshotProfile()
+        lastBeta = buildScreenshotBeta()
+        lastCcPace = buildScreenshotCcPace()
+        lastSuccessAt = new Date()
+      }
+    } else {
+      await initializeModelPricing(app.getPath('userData'), log)
+      schedulePricingCatalogRefresh()
 
-    // システム側の launch-at-login 状態を設定ファイルに同期
-    const loginItemOpts = process.platform === 'win32' ? { path: process.execPath } : {}
-    const systemLaunchAtLogin = app.getLoginItemSettings(loginItemOpts).openAtLogin
-    if (systemLaunchAtLogin !== (initialSettings.launchAtLogin ?? false)) {
-      initialSettings.launchAtLogin = systemLaunchAtLogin
-      saveSettings(initialSettings)
+      // システム側の launch-at-login 状態を設定ファイルに同期
+      const loginItemOpts = process.platform === 'win32' ? { path: process.execPath } : {}
+      const systemLaunchAtLogin = app.getLoginItemSettings(loginItemOpts).openAtLogin
+      if (systemLaunchAtLogin !== (initialSettings.launchAtLogin ?? false)) {
+        initialSettings.launchAtLogin = systemLaunchAtLogin
+        saveSettings(initialSettings)
+      }
     }
     if (initialSettings.orgUuid) {
       claudeWebFetcher.setInitialOrgUuid(initialSettings.orgUuid)
@@ -1377,7 +1477,17 @@ if (!gotTheLock) {
 
     createTray()
     hudWindow = createHudWindow()
-    hudWindow.show()
+    // 検証用インスタンスは、利用中のアプリからフォーカスを奪わない
+    if (ISOLATED_DEV) hudWindow.showInactive()
+    else hudWindow.show()
+    if (ISOLATED_DEV && lastUsage) {
+      // サンプル値（HUD_DEV_SAMPLE）を描画後の HUD とトレイへ渡す
+      const hud = hudWindow
+      hud.webContents.once('did-finish-load', () => {
+        updateTray(lastUsage!, loadSettings(), false)
+        sendToHud(false)
+      })
+    }
     log('startup:', describeHudWindow())
     screen.on('display-added', () => onDisplayChanged('display-added'))
     screen.on('display-removed', () => onDisplayChanged('display-removed'))
@@ -1385,7 +1495,7 @@ if (!gotTheLock) {
     scheduleUpdates()
     scheduleCcPaceUpdates()
     startLocalApiServer()
-    setupAutoUpdater()
+    if (!ISOLATED_DEV) setupAutoUpdater()
   })
 
   app.on('before-quit', () => {

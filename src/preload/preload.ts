@@ -7,7 +7,7 @@ contextBridge.exposeInMainWorld('api', {
   saveSettings: (s: unknown) => ipcRenderer.invoke('save-settings', s),
   setViewMode: (mode: string) => ipcRenderer.invoke('set-view-mode', mode),
   refresh: () => ipcRenderer.invoke('refresh'),
-  openSettings: () => ipcRenderer.invoke('open-settings'),
+  openSettings: (section?: string) => ipcRenderer.invoke('open-settings', section),
   closeHud: () => ipcRenderer.invoke('close-hud'),
   autoDetectToken: () => ipcRenderer.invoke('auto-detect-token'),
   openExternal: (url: string) => ipcRenderer.invoke('open-external', url),

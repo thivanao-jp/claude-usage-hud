@@ -131,7 +131,8 @@ function HudApp() {
 }
 
 export default function App() {
-  const isSettings = window.location.hash === '#/settings'
+  // 「#/settings?section=...」で特定の節を開く場合も設定画面として扱う
+  const isSettings = window.location.hash.startsWith('#/settings')
   const [settings, setSettings] = useState<Settings>(defaultSettings)
 
   useEffect(() => {

@@ -7,6 +7,8 @@ import { WEEKLY_FIELD_DEFS } from '../fieldDefs'
 import { DEFAULT_CREDIT_GAUGE_MAX } from '../codexCredits'
 import type { CodexAuthState, CodexLoginErrorCode } from '../../../shared/codexAuth'
 import type { TranslationKey } from '../i18n'
+import { createDefaultManualQuotas } from '../../../shared/manualQuotas'
+import { ManualQuotasSettings } from './ManualQuotasSettings'
 
 type ProviderStatus = 'logged-in' | 'logged-out' | 'unknown'
 
@@ -36,6 +38,13 @@ const defaultSettings: Settings = {
   alerts: {},
   pace: { workHoursOnly: false, workDayStart: 5, workDayEnd: 22, excludeWeekends: true },
   codex: { enabled: false, creditGaugeMax: DEFAULT_CREDIT_GAUGE_MAX },
+  manualQuotas: createDefaultManualQuotas(),
+}
+
+/** HUD の「更新」から開いたとき、hash（#/settings?section=...）で指定された節 */
+function requestedSection(): string | null {
+  const query = window.location.hash.split('?')[1] ?? ''
+  return new URLSearchParams(query).get('section')
 }
 
 interface Props {
@@ -58,7 +67,12 @@ export function SettingsView({ onSettingsChange }: Props) {
   const [pricingRefreshing, setPricingRefreshing] = useState(false)
 
   useEffect(() => {
-    window.api.getSettings().then(setS)
+    window.api.getSettings().then(loaded => {
+      setS(loaded)
+      // 描画が終わってから、指定された節へスクロールする
+      const section = requestedSection()
+      if (section) requestAnimationFrame(() => document.getElementById(section)?.scrollIntoView({ block: 'start' }))
+    })
     window.api.getLoginStatus().then(setLoginStatus)
     window.api.getUsage().then(r => setCurrentUsage(r.usage))
     window.api.getAppVersion().then(setAppVersion)
@@ -211,6 +225,19 @@ export function SettingsView({ onSettingsChange }: Props) {
           </div>
           <div style={{ fontSize: 11, color: th.textFaint2, paddingLeft: 20 }}>{t('betaCopilotDesc')}</div>
         </div>
+      </Section>
+
+      {/* Antigravity / Grok（公式画面から手入力） */}
+      <Section id="manual-quotas" title={t('manualSectionTitle')} th={th}>
+        <ManualQuotasSettings
+          value={s.manualQuotas}
+          onChange={manualQuotas => upd(p => ({ ...p, manualQuotas }))}
+          inputStyle={inputStyle}
+          secondaryBtn={secondaryBtn}
+        />
+        <button onClick={handleSave} style={{ ...primaryBtn, marginTop: 10, padding: '7px 16px', fontSize: 13 }}>
+          {saved ? t('savedConfirm') : t('saveSettings')}
+        </button>
       </Section>
 
       {/* Appearance (Theme) */}
@@ -589,9 +616,9 @@ function StatusDot({ status, t }: { status: ProviderStatus; t: ReturnType<typeof
   )
 }
 
-function Section({ title, children, th }: { title: string; children: React.ReactNode; th: ReturnType<typeof useTheme> }) {
+function Section({ id, title, children, th }: { id?: string; title: string; children: React.ReactNode; th: ReturnType<typeof useTheme> }) {
   return (
-    <div style={{ marginBottom: 20 }}>
+    <div id={id} style={{ marginBottom: 20 }}>
       <div style={{ fontSize: 11, fontWeight: 600, color: th.textFaint, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 8 }}>
         {title}
       </div>

@@ -5,6 +5,9 @@ import { useTheme } from '../ThemeContext'
 import { calcPacePct } from '../paceUtil'
 import { WEEKLY_FIELD_DEFS } from '../fieldDefs'
 import { calcCreditGauge, creditGaugeMaxOf, formatCreditBalance, formatGaugePct, hasCodexCredits } from '../codexCredits'
+import { hasEnabledManualQuotas } from '../../../shared/manualQuotas'
+import { useNowTick } from '../manualQuotaText'
+import { ManualCompactBars } from './ManualQuotaViews'
 
 interface Props {
   usage: UsageData | null
@@ -88,6 +91,8 @@ export function CompactView({ usage, settings, beta, lastSuccessAt, isStale, ccP
   const t = useT()
   const th = useTheme()
   const titleBarRef = useRef<HTMLDivElement>(null)
+  // 手入力枠（Antigravity / Grok）は「何分前に確認」や期限切れが時間で変わるので、有効なときだけ毎分描き直す
+  const nowMs = useNowTick(hasEnabledManualQuotas(settings.manualQuotas))
 
   const isTransparent = (settings.window.opacity ?? 100) < 100
   const clickThrough = settings.window.clickThrough ?? true
@@ -439,6 +444,7 @@ export function CompactView({ usage, settings, beta, lastSuccessAt, isStale, ccP
             </>
           )
         })()}
+        <ManualCompactBars settings={settings} nowMs={nowMs} barRegion={barRegion} barTextStyle={barTextStyle} />
       </div>
     </div>
   )
