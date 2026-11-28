@@ -232,8 +232,11 @@ function getDetailHeight(settings: Settings, beta?: BetaProvidersData | null): n
   // 手入力枠が無いときの高さは従来どおり
   const sections = new Set(manual.map(w => w.provider)).size
   const desired = height + sections * DETAIL_MANUAL_SECTION_H + manual.length * DETAIL_MANUAL_CARD_H
-  const maxHeight = getActiveDisplayBounds().height - 40
-  return Math.max(height, Math.min(desired, maxHeight))
+  // HUD があるディスプレイの作業領域を上限にする（まだ無いときはカーソルのあるディスプレイ）
+  const workArea = hudWindow && !hudWindow.isDestroyed()
+    ? screen.getDisplayMatching(hudWindow.getBounds()).workArea
+    : getActiveDisplayBounds()
+  return Math.max(height, Math.min(desired, workArea.height - 40))
 }
 
 function getUltraHeight(settings: Settings, usage?: UsageData | null, beta?: BetaProvidersData | null): number {
