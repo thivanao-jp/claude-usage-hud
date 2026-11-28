@@ -73,6 +73,14 @@ Enable each provider individually in **Settings → β Providers**. When data is
 
 > Codex uses its documented App Server API. GitHub Copilot remains an experimental integration that uses CLI-derived data.
 
+### Antigravity (Gemini) and Grok — manual entry
+You can add Google Antigravity model-group quotas and the Grok weekly pool to all three views (Compact, Detail, Ultra) and the local API. These quotas are not fetched automatically: the Antigravity terms prohibit accessing the service through third-party software, and Grok offers no documented way to read plan usage. Instead, copy the numbers from the official screens in **Settings → Antigravity & Grok quotas**:
+
+- Antigravity — the CLI's `/usage` panel ("Models & Quota") or **Settings → Models** in the IDE. The CLI shows the *remaining* percentage for each model group (for example "Gemini models" and "Claude and GPT models"), each with a weekly and a five-hour limit. You can rename, add and remove groups and choose which limits each group has.
+- Grok — **Settings → Usage** on grok.com (**Dashboard → Usage** on The X Subscription), which shows the percentage of the weekly pool *used* and the reset time. On The X Subscription, Grok and Cursor (Grok models) share one weekly pool; once you select that plan, the HUD shows the pool as a single "Grok + Cursor" bar and the local API reports `shared_with: ["cursor"]`, so the pool is never counted twice. Until you confirm your plan, it stays "Not confirmed" and nothing is assumed.
+
+For each limit you enter the value as shown, whether it is *remaining* or *used*, the reset time (optional — Antigravity hides it while quota is available) and when you checked the screen. Bars always fill by the percentage used, like the Claude and Codex bars; the remaining percentage, the source ("Manual") and the age of the reading are shown next to them. A value is shown only while it can still be current: after its reset time it is marked "Reset passed — enter again", readings older than one hour (5-hour limits) or one day (weekly limits) get a ⚠, and values outside 0–100 are reported as input errors. Nothing is estimated, and add-on credits or overages are not tracked.
+
 ### Multilingual
 English and Japanese, with automatic OS language detection.
 
@@ -126,6 +134,7 @@ English and Japanese, with automatic OS language detection.
 | **Alerts** | Notification threshold (%) per usage window |
 | **OpenAI Codex** | Enable official Codex usage tracking and configure its tray/alert windows |
 | **β Providers** | Enable GitHub Copilot usage tracking |
+| **Antigravity & Grok quotas** | Enter values from the official usage screens (manual entry, no automatic fetching) |
 
 ---
 
@@ -177,12 +186,44 @@ GET http://127.0.0.1:49485/usage
 | `extra_usage` | Monthly add-on credits, or `null` if not enabled |
 | `last_updated` | Timestamp of the last successful data fetch |
 | `providers` | Provider-scoped v2 representation. Claude and Codex pace values cannot be confused by field name. |
+| `providers.antigravity` / `providers.grok` | Manually entered Antigravity / Grok quotas (`null` while the provider is turned off). See below. |
 | `claude_code_pace` | Claude Code JSONL-based fuel/range. Includes pricing catalog metadata and any fallback/unpriced model IDs. |
 | `cc_pace` | Backward-compatible alias of `claude_code_pace`; it is never a Codex estimate. |
 
 The bundled Claude pricing catalog is checked against the repository copy at startup and cached after strict data validation. Pricing-only updates therefore do not require an app release. Advanced users can place a schema-compatible `modelPricing.override.json` in the app user-data directory; the override is applied last.
 
 Returns the last successfully fetched values. Returns `null` for any window that has not been fetched yet.
+
+#### Manually entered quotas (`providers.antigravity`, `providers.grok`)
+
+These fields are additive: `schema_version` stays `2` and every field above is unchanged. Each entered limit is reported once, with the value exactly as entered and both percentages:
+
+```json
+"grok": {
+  "source": "manual",
+  "contract": "x-subscription",
+  "shared_with": ["cursor"],
+  "windows": [{
+    "key": "grok:weekly-pool:weekly",
+    "kind": "weekly",
+    "window_minutes": 10080,
+    "source": "manual",
+    "status": "ok",
+    "issues": [],
+    "basis": "used",
+    "entered_percent": 42,
+    "used_percent": 42,
+    "remaining_percent": 58,
+    "resets_at": "2026-12-03T01:00:00.000Z",
+    "observed_at": "2026-11-29T02:45:00.000Z",
+    "observed_age_seconds": 900,
+    "stale_after_seconds": 86400,
+    "show_in_hud": true
+  }]
+}
+```
+
+`providers.antigravity` has the same window objects under `groups[].windows` (with each group's `id` and `name`). `status` is one of `ok`, `stale` (checked longer ago than `stale_after_seconds`), `expired` (the reset time has passed), `missing`, `unknown` (marked as not shown on the official screen) and `invalid` (see `issues`). `used_percent` and `remaining_percent` are filled only for `ok` and `stale`; they are `null` otherwise. `shared_with` is `null` while the Grok plan is not confirmed, `[]` for a Grok-only plan and `["cursor"]` on The X Subscription.
 
 ### Using with Claude Code's `rate-limit-guard` skill
 
@@ -315,6 +356,17 @@ npm install
 ```bash
 npm run dev
 ```
+
+### Run an isolated instance next to the installed app
+
+For checking a change without touching your installed HUD, its settings, history or port 49485 (development builds only; ignored by packaged apps):
+
+```bash
+npm run build
+HUD_DEV_USER_DATA=/tmp/hud-dev-profile HUD_DEV_API_PORT=49586 HUD_DEV_SAMPLE=1 npx electron .
+```
+
+`HUD_DEV_USER_DATA` keeps settings, history and logs in that folder and turns off every network fetch (Claude, Codex, Copilot, pricing), reading Claude Code logs, the login-item setting and auto-update. `HUD_DEV_API_PORT` moves the local API, and `HUD_DEV_SAMPLE=1` fills Claude and Codex with the screenshot sample values.
 
 ### Build
 
