@@ -1,5 +1,3 @@
-import type { ManualQuotasSettings } from '../../shared/manualQuotas'
-
 export interface UsageEntry {
   utilization: number
   resets_at: string | null
@@ -47,8 +45,6 @@ export interface ProfileData {
 export type ViewMode = 'compact' | 'detail' | 'ultra'
 
 export type UltraPosition = 'top-left' | 'top-center' | 'top-right'
-
-export type { ManualQuotasSettings }
 
 export interface Settings {
   token: string
@@ -102,8 +98,6 @@ export interface Settings {
      */
     creditGaugeMax?: number
   }
-  /** Antigravity（Gemini）・Grok の利用枠。公式画面から手入力した観測値（main が常に正規化して渡す） */
-  manualQuotas?: ManualQuotasSettings
 }
 
 // ---- Beta Providers ----
@@ -231,8 +225,7 @@ declare global {
       saveSettings: (s: Settings) => Promise<void>
       setViewMode: (mode: string) => Promise<void>
       refresh: () => Promise<void>
-      /** section を渡すと、設定画面のその節（例: 'manual-quotas'）を開く */
-      openSettings: (section?: string) => Promise<void>
+      openSettings: () => Promise<void>
       closeHud: () => Promise<void>
       autoDetectToken: () => Promise<string | null>
       openExternal: (url: string) => Promise<void>

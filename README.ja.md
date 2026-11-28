@@ -73,14 +73,6 @@ Claude の使用状況をメニューバーとフローティングウィンド�
 
 > Codexは公開されたApp Server APIを使用します。GitHub Copilotは引き続きCLI由来データを使う試験的機能です。
 
-### Antigravity（Gemini）と Grok — 手入力
-Google Antigravity のモデルグループごとの利用枠と、Grok の週次枠を、3つの表示（コンパクト・詳細・Ultra）とローカル API に追加できます。この2つは自動では取得しません。Antigravity は利用規約で第三者のソフトウェアからサービスを利用することを禁じており、Grok には契約の使用量を読み取る、文書化された方法がないためです。代わりに、公式画面の数値を **設定 → Antigravity・Grok の利用枠** に写します。
-
-- Antigravity — CLI の `/usage`（Models & Quota）か、IDE の **Settings → Models**。CLI はモデルグループ（例: 「Gemini models」「Claude and GPT models」）ごとに*残り*の割合を出し、各グループに週次枠と5時間枠があります。グループの名前の変更・追加・削除と、各グループに含める枠の選択ができます。
-- Grok — grok.com の **Settings → Usage**（The X Subscription では **Dashboard → Usage**）。週次枠の*使用率*とリセット日時が出ます。The X Subscription では Grok と Cursor（Grok のモデル）が1つの週次枠を共有します。この契約を選ぶと、HUD はこの枠を「Grok + Cursor」の1本のバーとして表示し、ローカル API は `shared_with: ["cursor"]` を返すので、同じ枠を二重に数えません。契約を確かめるまでは「未確認」のままで、共有を前提にしません。
-
-枠ごとに、画面の数値、それが*残り*か*使用済み*か、リセット日時（任意。Antigravity は枠が残っている間は表示しません）、画面を確認した日時を入力します。バーは Claude や Codex と同じく使用率で塗り、残りの割合、出所（「手入力」）、確認からの経過時間を横に出します。数値を出すのは今も有効な間だけです。リセット日時を過ぎると「リセット済み・再入力が必要」と表示し、確認から1時間（5時間枠）または1日（週次枠）を過ぎた値には ⚠ を付け、0〜100 の範囲外は入力エラーにします。値の推定はせず、追加クレジットや超過分も扱いません。
-
 ### 多言語対応
 日本語・英語に対応。OS の言語設定を自動検出します。
 
@@ -134,7 +126,6 @@ Google Antigravity のモデルグループごとの利用枠と、Grok の週�
 | **アラート** | 各使用枠の通知閾値 (%) |
 | **OpenAI Codex** | 正式なCodex使用量追跡を有効化し、トレイ・アラートの枠を設定 |
 | **β プロバイダー** | GitHub Copilotの使用量追跡を有効化 |
-| **Antigravity・Grok の利用枠** | 公式画面の数値を入力（手入力。自動取得はしない） |
 
 ---
 
@@ -186,44 +177,12 @@ GET http://127.0.0.1:49485/usage
 | `extra_usage` | 月次追加クレジット、未有効時は `null` |
 | `last_updated` | 最後に成功したデータ取得のタイムスタンプ |
 | `providers` | プロバイダー別のv2正規形。ClaudeとCodexのpaceをフィールド名だけで判別できます。 |
-| `providers.antigravity` / `providers.grok` | 手入力した Antigravity・Grok の利用枠（無効のときは `null`）。下記を参照。 |
 | `claude_code_pace` | Claude Code JSONL由来の燃費・航続。価格表情報、系列フォールバック、未価格モデルも含みます。 |
 | `cc_pace` | `claude_code_pace`の後方互換alias。Codexの予測値にはなりません。 |
 
 Claude単価表は、起動時にリポジトリ上のJSONを厳格に検証してからキャッシュします。そのため、単価だけの更新はアプリのリリースを伴いません。上級者はアプリのuser-dataディレクトリへ同じschemaの`modelPricing.override.json`を置くと、最後に上書き適用できます。
 
 直近の取得成功値を返します。未取得の枠は `null` になります。
-
-#### 手入力した利用枠（`providers.antigravity`・`providers.grok`）
-
-既存のフィールドには手を加えずに追加しています（`schema_version` は `2` のまま）。入力した枠は1つにつき1回だけ、入力したままの値と、使用率・残りの両方を返します。
-
-```json
-"grok": {
-  "source": "manual",
-  "contract": "x-subscription",
-  "shared_with": ["cursor"],
-  "windows": [{
-    "key": "grok:weekly-pool:weekly",
-    "kind": "weekly",
-    "window_minutes": 10080,
-    "source": "manual",
-    "status": "ok",
-    "issues": [],
-    "basis": "used",
-    "entered_percent": 42,
-    "used_percent": 42,
-    "remaining_percent": 58,
-    "resets_at": "2026-12-03T01:00:00.000Z",
-    "observed_at": "2026-11-29T02:45:00.000Z",
-    "observed_age_seconds": 900,
-    "stale_after_seconds": 86400,
-    "show_in_hud": true
-  }]
-}
-```
-
-`providers.antigravity` は同じ形の枠を `groups[].windows` に持ちます（グループの `id` と `name` 付き）。`status` は `ok`、`stale`（確認から `stale_after_seconds` を過ぎた）、`expired`（リセット日時を過ぎた）、`missing`、`unknown`（公式画面で値を確認できなかったと記録）、`invalid`（理由は `issues`）のいずれかです。`used_percent` と `remaining_percent` は `ok` と `stale` のときだけ値が入り、それ以外は `null` です。`shared_with` は、Grok の契約が未確認なら `null`、Grok だけの契約なら `[]`、The X Subscription なら `["cursor"]` です。
 
 ### Claude Code の `rate-limit-guard` スキルとの連携
 
@@ -357,16 +316,6 @@ npm install
 npm run dev
 ```
 
-### インストール済みのアプリと並べて、分離した状態で起動する
-
-インストール済みの HUD・その設定や履歴・ポート 49485 に触れずに変更を確かめるためのモードです（開発ビルドだけで有効。パッケージ済みのアプリでは無視されます）。
-
-```bash
-npm run build
-HUD_DEV_USER_DATA=/tmp/hud-dev-profile HUD_DEV_API_PORT=49586 HUD_DEV_SAMPLE=1 npx electron .
-```
-
-`HUD_DEV_USER_DATA` を指定すると、設定・履歴・ログをそのフォルダに置き、外部からの取得（Claude・Codex・Copilot・単価表）、Claude Code のログの読み取り、ログイン時の自動起動の設定、自動アップデートをすべて止めます。`HUD_DEV_API_PORT` はローカル API のポートを変え、`HUD_DEV_SAMPLE=1` は Claude と Codex にスクリーンショット用のサンプル値を入れます。
 ### ビルド
 
 ```bash

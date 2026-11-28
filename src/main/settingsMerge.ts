@@ -1,5 +1,4 @@
 import type { DisplayLayout } from './displayLayouts'
-import { normalizeManualQuotas, type ManualQuotasSettings } from '../shared/manualQuotas'
 
 // 設定の型・既定値・旧形式からの移行。ファイルの読み書き（Electron の app に依存）は settings.ts に残し、
 // ここは Electron に依存しないのでテストから直接読み込める。
@@ -63,8 +62,6 @@ export interface Settings {
      */
     creditGaugeMax?: number
   }
-  /** Antigravity（Gemini）・Grok の利用枠。公式画面から手入力した観測値（自動取得はしない） */
-  manualQuotas: ManualQuotasSettings
   /** cc-pace-meter: 5h枠の推定上限のキャリブレーション結果（直近の信頼できる値を永続化） */
   ccPaceCalibration?: {
     estimatedLimitTokens: number
@@ -120,13 +117,12 @@ export function createDefaultSettings(): Settings {
       excludeWeekends: true,
     },
     codex: { enabled: false, creditGaugeMax: DEFAULT_CREDIT_GAUGE_MAX },
-    manualQuotas: normalizeManualQuotas(undefined),
   }
 }
 
 /**
  * 保存済みの settings.json（旧版の形式を含む）を現在の Settings にそろえる。
- * 知らないキーも残す（新しい版で保存した設定を旧版で開き直しても消えないように）。
+ * 知らないキーも残す（別版で保存した設定を開き直しても消えないように）。
  */
 export function mergeLoadedSettings(raw: unknown): Settings {
   const defaults = createDefaultSettings()
@@ -140,7 +136,6 @@ export function mergeLoadedSettings(raw: unknown): Settings {
     alerts: { ...defaults.alerts, ...(saved.alerts ?? {}) },
     pace:   { ...defaults.pace,   ...(saved.pace   ?? {}) },
     codex:  { ...defaults.codex!, ...(saved.codex  ?? {}) },
-    manualQuotas: normalizeManualQuotas(saved.manualQuotas),
   }
   // 旧フォーマットからの移行
   if (!saved.tray?.showFields) {

@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createDefaultSettings, mergeLoadedSettings } from './settingsMerge'
-import { createDefaultManualQuotas } from '../shared/manualQuotas'
 
-/** v1.2.7 が保存する settings.json の形（サンプル値。実際の利用者の設定ではない） */
+/** v1.2.7 が保存する settings.json の形（合成テストデータ。実利用者の設定ではない） */
 function v127Settings(): Record<string, unknown> {
   return {
     token: '',
@@ -32,6 +31,7 @@ function v127Settings(): Record<string, unknown> {
     },
     alerts: { five_hour: 90, codex_primary: 80 },
     pace: { workHoursOnly: true, workDayStart: 9, workDayEnd: 18, excludeWeekends: true },
+    betaProviders: { copilot: { enabled: false }, gemini: { enabled: false } },
     codex: { enabled: true, creditGaugeMax: 500 },
     ccPaceCalibration: { estimatedLimitTokens: 620000, estimatedLimitUsd: 18.5, sampleCount: 6, updatedAt: '2026-11-01T00:00:00.000Z' },
   }
@@ -44,10 +44,9 @@ describe('settings migration', () => {
     }
   })
 
-  it('loads a v1.2.7 settings file unchanged and adds disabled Antigravity/Grok defaults', () => {
+  it('loads a v1.2.7 settings file unchanged while filling default tray/codex subkeys', () => {
     const saved = v127Settings()
     const merged = mergeLoadedSettings(JSON.parse(JSON.stringify(saved)))
-    // 既存のキーは値ごとそのまま残る
     for (const [key, value] of Object.entries(saved)) {
       if (key === 'tray' || key === 'window' || key === 'alerts' || key === 'pace' || key === 'codex') {
         expect(merged[key as keyof typeof merged]).toMatchObject(value as object)
@@ -55,21 +54,15 @@ describe('settings migration', () => {
         expect(merged[key as keyof typeof merged]).toEqual(value)
       }
     }
-    expect(merged.manualQuotas).toEqual(createDefaultManualQuotas())
   })
 
-  it('round-trips through JSON without losing old or new keys', () => {
+  it('round-trips through JSON without losing keys', () => {
     const first = mergeLoadedSettings(v127Settings())
-    first.manualQuotas.grok.enabled = true
-    first.manualQuotas.grok.contract = 'x-subscription'
-    first.manualQuotas.grok.window.observation = {
-      state: 'value', basis: 'used', percent: 42, resetsAt: '2026-12-03T01:00:00.000Z', observedAt: '2026-11-29T02:55:00.000Z',
-    }
     const reloaded = mergeLoadedSettings(JSON.parse(JSON.stringify(first)))
     expect(reloaded).toEqual(first)
   })
 
-  it('keeps keys written by newer versions so a downgrade and re-upgrade does not drop them', () => {
+  it('keeps unknown keys written by other versions', () => {
     const merged = mergeLoadedSettings({ ...v127Settings(), futureFeature: { enabled: true } }) as unknown as Record<string, unknown>
     expect(merged.futureFeature).toEqual({ enabled: true })
   })
@@ -87,9 +80,9 @@ describe('settings migration', () => {
   it('does not share nested default objects between calls', () => {
     const a = createDefaultSettings()
     a.window.compactX = 123
-    a.manualQuotas.antigravity.enabled = true
+    a.tray.showFields.seven_day = false
     const b = createDefaultSettings()
     expect(b.window.compactX).toBeUndefined()
-    expect(b.manualQuotas.antigravity.enabled).toBe(false)
+    expect(b.tray.showFields.seven_day).toBe(true)
   })
 })
