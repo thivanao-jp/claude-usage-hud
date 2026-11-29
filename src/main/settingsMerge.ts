@@ -53,6 +53,7 @@ export interface Settings {
   }
   betaProviders?: {
     copilot?: { enabled: boolean }
+    antigravity?: { enabled: boolean }
   }
   codex?: {
     enabled: boolean

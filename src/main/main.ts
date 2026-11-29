@@ -10,6 +10,7 @@ import {
   screen
 } from 'electron'
 import { join } from 'path'
+import { quotaFilename, readAntigravityQuota } from './antigravity'
 import { tmpdir } from 'os'
 import { appendFileSync, mkdirSync, statSync, renameSync, writeFileSync } from 'fs'
 import { createServer as createHttpServer, IncomingMessage, ServerResponse } from 'http'
@@ -188,7 +189,7 @@ function getCompactHeight(settings: Settings, ccPace?: CcPaceData | null, beta?:
   const ccPaceExtra = (settings.tray.show5h && ccPace?.available && ccPace.burnRateCostPerMin != null) ? COMPACT_CCPACE_H : 0
   const codexPaceExtra = (settings.codex?.enabled && (settings.tray.showCodexPrimary ?? true)
     && beta?.codex?.pace?.available && beta.codex.pace.burnRatePercentPerMin != null) ? COMPACT_CCPACE_H : 0
-  return COMPACT_BTN_H + COMPACT_BAR_H * count + COMPACT_PAD + ccPaceExtra + codexPaceExtra
+  return COMPACT_BTN_H + COMPACT_BAR_H * count + COMPACT_PAD + ccPaceExtra + codexPaceExtra + (bp.antigravity?.enabled ? 58 : 0)
 }
 
 function getDetailHeight(settings: Settings, beta?: BetaProvidersData | null): number {
@@ -198,7 +199,7 @@ function getDetailHeight(settings: Settings, beta?: BetaProvidersData | null): n
   const betaCount = (bp.copilot?.enabled ? 1 : 0) + (settings.codex?.enabled ? 2 : 0) + codexCredits
   const codexPaceExtra = beta?.codex?.pace?.available ? 18 : 0
   const resetCreditsExtra = (beta?.codex?.rateLimitResetCreditsAvailable ?? 0) > 0 ? 14 : 0
-  return DETAIL_H_BASE + betaCount * DETAIL_BETA_H + codexPaceExtra + resetCreditsExtra
+  return DETAIL_H_BASE + betaCount * DETAIL_BETA_H + codexPaceExtra + resetCreditsExtra + (bp.antigravity?.enabled ? 100 : 0)
 }
 
 function getUltraHeight(settings: Settings, usage?: UsageData | null, beta?: BetaProvidersData | null): number {
@@ -221,7 +222,7 @@ function getUltraHeight(settings: Settings, usage?: UsageData | null, beta?: Bet
     if ((settings.tray.showCodexCredits ?? true) && beta?.codex?.hasCredits) count++
   }
   count = Math.max(count, 1)
-  return ULTRA_HANDLE_H + count * ULTRA_BAR_H - 2 + ULTRA_PAD
+  return ULTRA_HANDLE_H + count * ULTRA_BAR_H - 2 + ULTRA_PAD + (bp.antigravity?.enabled ? 48 : 0)
 }
 
 function getWindowSize(mode: ViewMode, settings: Settings, usage?: UsageData | null, beta?: BetaProvidersData | null, ccPace?: CcPaceData | null): { w: number; h: number } {
@@ -908,6 +909,16 @@ ipcMain.on('set-window-opacity', (event, opacity: number) => {
 })
 // Beta providers
 ipcMain.handle('get-beta-data', () => lastBeta)
+ipcMain.handle('get-antigravity-command', () => {
+  if (process.platform !== 'darwin') return null
+  const script = join(app.isPackaged ? process.resourcesPath : app.getAppPath(), 'resources', 'antigravity-statusline.py')
+  const quote = (path: string) => "'" + path.replace(/'/g, "'\\''") + "'"
+  return ['python3', quote(script), quote(join(app.getPath('userData'), quotaFilename))].join(' ')
+})
+ipcMain.handle('get-antigravity-quota', () => {
+  if (process.platform !== 'darwin' || loadSettings().betaProviders?.antigravity?.enabled !== true) return null
+  return readAntigravityQuota(join(app.getPath('userData'), quotaFilename))
+})
 ipcMain.handle('get-cc-pace-data', () => lastCcPace)
 ipcMain.handle('get-copilot-login-status', () => copilotFetcher.getLoginStatus())
 ipcMain.handle('get-codex-login-status', () => codexFetcher.getLoginStatus())

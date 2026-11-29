@@ -89,6 +89,7 @@ export interface Settings {
   }
   betaProviders?: {
     copilot?: { enabled: boolean }
+    antigravity?: { enabled: boolean }
   }
   codex?: {
     enabled: boolean
@@ -256,6 +257,8 @@ declare global {
       getCcPaceData: () => Promise<CcPaceData>
       // Beta providers
       getBetaData: () => Promise<BetaProvidersData>
+      getAntigravityQuota: () => Promise<import('../../shared/antigravity').AntigravitySnapshot | null>
+      getAntigravityCommand: () => Promise<string | null>
       getCopilotLoginStatus: () => Promise<'logged-in' | 'logged-out' | 'unknown'>
       getCodexLoginStatus: () => Promise<'logged-in' | 'logged-out' | 'unknown'>
       showCopilotLoginWindow: () => Promise<void>

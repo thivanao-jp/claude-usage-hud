@@ -48,7 +48,7 @@ Always-on-top floating window showing usage bars at a glance.
 - **EX** — Extra usage (monthly add-on credits, when enabled)
 - **Codex** — Current Codex rate-limit windows from the official Codex CLI (when enabled)
 - **Fuel / range** — Claude Code shows approximate `$/min` using model-specific pricing; Codex shows quota `%/min` and estimated time to its primary limit
-- **β** — Experimental provider bar (GitHub Copilot — when enabled)
+- **β** — Optional GitHub Copilot usage and Antigravity CLI quota reports on macOS
 
 ### Detail View
 Expanded view with full usage cards, reset times, and a usage history chart.
@@ -72,6 +72,12 @@ Optional support for usage data from other AI services:
 Enable each provider individually in **Settings → β Providers**. When data is unavailable, the card shows "Data unavailable" without affecting the rest of the app.
 
 > Codex uses its documented App Server API. GitHub Copilot remains an experimental integration that uses CLI-derived data.
+
+#### Antigravity CLI beta (macOS, Python 3)
+
+Enable **Antigravity CLI β** in Settings, copy the displayed JSON and save the HUD settings. To try it for one interactive session, save the JSON in a separate file and run `agy --settings /path/to/hud-session.json`. This also works if you have a custom status line in your usual sessions. For persistent use, merge the displayed `statusLine` entry into the official CLI settings. [Official status line documentation](https://antigravity.google/docs/cli/statusline/)
+
+Open `/usage` in the official CLI. The HUD shows the remaining five-hour and weekly percentages for the Gemini and Claude / GPT groups. The heading shows the last CLI notification time, and ↻ in Detail shows the next reported reset. A dash appears for missing data, after a reset crosses the observation time, or after ten minutes without a notification. The bundled script saves only the receipt time and quota measurements locally. To stop, disable the HUD checkbox and close the dedicated session, or remove the status line command if you configured it permanently.
 
 ### Multilingual
 English and Japanese, with automatic OS language detection.
@@ -125,7 +131,7 @@ English and Japanese, with automatic OS language detection.
 | **Floating Window** | Always on top, opacity |
 | **Alerts** | Notification threshold (%) per usage window |
 | **OpenAI Codex** | Enable official Codex usage tracking and configure its tray/alert windows |
-| **β Providers** | Enable GitHub Copilot usage tracking |
+| **β Providers** | Enable GitHub Copilot and Antigravity CLI (macOS) individually |
 
 ---
 

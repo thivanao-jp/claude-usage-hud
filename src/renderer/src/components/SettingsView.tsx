@@ -53,6 +53,7 @@ export function SettingsView({ onSettingsChange }: Props) {
   const [appVersion, setAppVersion] = useState('')
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus>({ state: 'idle' })
   const [copilotStatus, setCopilotStatus] = useState<ProviderStatus>('unknown')
+  const [antigravityCommand, setAntigravityCommand] = useState<string | null>(null)
   const [codexAuth, setCodexAuth] = useState<CodexAuthState>({ status: 'unknown', phase: 'idle', error: null })
   const [pricingCatalog, setPricingCatalog] = useState<PricingCatalogSnapshot | null>(null)
   const [pricingRefreshing, setPricingRefreshing] = useState(false)
@@ -63,6 +64,7 @@ export function SettingsView({ onSettingsChange }: Props) {
     window.api.getUsage().then(r => setCurrentUsage(r.usage))
     window.api.getAppVersion().then(setAppVersion)
     window.api.getCopilotLoginStatus().then(setCopilotStatus)
+    window.api.getAntigravityCommand().then(setAntigravityCommand).catch(() => {})
     window.api.getCodexAuthState().then(setCodexAuth)
     window.api.getPricingCatalog().then(setPricingCatalog)
     const offLogin = window.api.onLoginStatusChanged(status => setLoginStatus(status))
@@ -211,6 +213,19 @@ export function SettingsView({ onSettingsChange }: Props) {
           </div>
           <div style={{ fontSize: 11, color: th.textFaint2, paddingLeft: 20 }}>{t('betaCopilotDesc')}</div>
         </div>
+        {antigravityCommand && <div style={{ borderTop: `1px solid ${th.borderSection}`, marginTop: 12, paddingTop: 12 }}>
+          <CheckRow label="Antigravity CLI β"
+            checked={s.betaProviders?.antigravity?.enabled === true}
+            onChange={v => upd(p => ({ ...p, betaProviders: { ...p.betaProviders, antigravity: { enabled: v } } }))}
+            th={th}
+          />
+          {s.betaProviders?.antigravity?.enabled && <div style={{ paddingLeft: 20, fontSize: 11, color: th.textSub }}>
+            <p>{t('antigravitySetup')}</p>
+            <code style={{ userSelect: 'text', display: 'block', overflowWrap: 'anywhere', marginTop: 4 }}>
+              {JSON.stringify({ statusLine: { type: 'command', command: antigravityCommand, stack_with_default: true } })}
+            </code>
+          </div>}
+        </div>}
       </Section>
 
       {/* Appearance (Theme) */}

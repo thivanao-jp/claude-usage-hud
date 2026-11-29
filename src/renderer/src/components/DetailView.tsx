@@ -1,3 +1,4 @@
+import { AntigravityQuota } from './AntigravityQuota'
 import { useState, useEffect } from 'react'
 import { UsageData, ProfileData, ExtraUsage, Settings, UsageEntry, BetaProvidersData, CopilotUsageData, CodexUsageData, CcPaceData, CodexPaceData } from '../types'
 import { UsageCard } from './UsageCard'
@@ -200,6 +201,7 @@ export function DetailView({ usage, profile, settings, lastSuccessAt, isStale, c
         </div>
       )}
 
+      {settings.betaProviders?.antigravity?.enabled && <AntigravityQuota mode="detail" />}
       {/* History */}
       <div style={{ borderTop: `1px solid ${th.borderSection}`, padding: '6px 12px' }}>
         <button

@@ -49,6 +49,8 @@ contextBridge.exposeInMainWorld('api', {
   getCcPaceData: () => ipcRenderer.invoke('get-cc-pace-data'),
   // Beta providers
   getBetaData: () => ipcRenderer.invoke('get-beta-data'),
+  getAntigravityQuota: () => ipcRenderer.invoke('get-antigravity-quota'),
+  getAntigravityCommand: () => ipcRenderer.invoke('get-antigravity-command'),
   getCopilotLoginStatus: () => ipcRenderer.invoke('get-copilot-login-status'),
   getCodexLoginStatus: () => ipcRenderer.invoke('get-codex-login-status'),
   getCodexAuthState: () => ipcRenderer.invoke('get-codex-auth-state'),
