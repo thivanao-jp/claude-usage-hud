@@ -1,4 +1,4 @@
-import { AntigravityQuota } from './AntigravityQuota'
+import { ExtraQuotaUltraBars } from './ExtraQuotas'
 import { useEffect } from 'react'
 import { UsageData, Settings, UsageEntry, BetaProvidersData, CcPaceData } from '../types'
 import { useTheme } from '../ThemeContext'
@@ -261,7 +261,7 @@ export function UltraCompactView({ usage, settings, beta, isStale, ccPace }: Pro
             </div>
           )
         })}
-        {settings.betaProviders?.antigravity?.enabled && <AntigravityQuota mode="ultra" />}
+        <ExtraQuotaUltraBars settings={settings} isStale={isStale} textStyle={textStyle} />
       </div>
     </div>
   )

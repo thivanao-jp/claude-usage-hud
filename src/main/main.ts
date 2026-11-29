@@ -10,7 +10,9 @@ import {
   screen
 } from 'electron'
 import { join } from 'path'
-import { quotaFilename, readAntigravityQuota } from './antigravity'
+import { quotaFilename } from './antigravity'
+import { clearGrokReading, grokFilename, readGeminiStatus, readGrokStatus, runGrokReader, saveGrokReading } from './extraQuotas'
+import type { ExtraQuotaInfo, ExtraQuotas, GrokImportResult } from '../shared/extraQuotas'
 import { tmpdir } from 'os'
 import { appendFileSync, mkdirSync, statSync, renameSync, writeFileSync } from 'fs'
 import { createServer as createHttpServer, IncomingMessage, ServerResponse } from 'http'
@@ -172,6 +174,31 @@ const ULTRA_W = 160
 const ULTRA_BAR_H = 18     // 16px bar + 2px margin
 const ULTRA_HANDLE_H = 4
 const ULTRA_PAD = 4        // bottom padding
+const DETAIL_SECTION_LABEL_H = 18
+
+/** Gemini（Antigravity）・Grok の行。有効にした行は値の有無にかかわらず常に出す（未取得・期限切れもその行で示す） */
+function extraQuotaRows(settings: Settings): { gemini5h: boolean; geminiWeekly: boolean; grok: boolean } {
+  if (process.platform !== 'darwin') return { gemini5h: false, geminiWeekly: false, grok: false }
+  const gemini = settings.betaProviders?.antigravity?.enabled === true
+  return {
+    gemini5h: gemini && (settings.tray.showGemini5h ?? true),
+    geminiWeekly: gemini && (settings.tray.showGeminiWeekly ?? true),
+    grok: settings.betaProviders?.grok?.enabled === true,
+  }
+}
+
+function extraQuotaBarCount(settings: Settings): number {
+  const rows = extraQuotaRows(settings)
+  return [rows.gemini5h, rows.geminiWeekly, rows.grok].filter(Boolean).length
+}
+
+function extraQuotaDetailHeight(settings: Settings): number {
+  if (process.platform !== 'darwin') return 0
+  const gemini = settings.betaProviders?.antigravity?.enabled === true
+  const grok = settings.betaProviders?.grok?.enabled === true
+  const cards = (gemini ? 2 : 0) + (grok ? 1 : 0)
+  return cards ? DETAIL_SECTION_LABEL_H + cards * DETAIL_BETA_H : 0
+}
 
 function getCompactHeight(settings: Settings, ccPace?: CcPaceData | null, beta?: BetaProvidersData | null): number {
   const showFields = settings.tray.showFields ?? {}
@@ -185,11 +212,11 @@ function getCompactHeight(settings: Settings, ccPace?: CcPaceData | null, beta?:
     settings.codex?.enabled && (settings.tray.showCodexSecondary ?? true),
     // 残高行はクレジットを持つアカウントでのみ出るので、データ確認後にだけ数える
     settings.codex?.enabled && (settings.tray.showCodexCredits ?? true) && (beta?.codex?.hasCredits ?? false),
-  ].filter(Boolean).length || 1
+  ].filter(Boolean).length + extraQuotaBarCount(settings) || 1
   const ccPaceExtra = (settings.tray.show5h && ccPace?.available && ccPace.burnRateCostPerMin != null) ? COMPACT_CCPACE_H : 0
   const codexPaceExtra = (settings.codex?.enabled && (settings.tray.showCodexPrimary ?? true)
     && beta?.codex?.pace?.available && beta.codex.pace.burnRatePercentPerMin != null) ? COMPACT_CCPACE_H : 0
-  return COMPACT_BTN_H + COMPACT_BAR_H * count + COMPACT_PAD + ccPaceExtra + codexPaceExtra + (bp.antigravity?.enabled ? 58 : 0)
+  return COMPACT_BTN_H + COMPACT_BAR_H * count + COMPACT_PAD + ccPaceExtra + codexPaceExtra
 }
 
 function getDetailHeight(settings: Settings, beta?: BetaProvidersData | null): number {
@@ -199,7 +226,7 @@ function getDetailHeight(settings: Settings, beta?: BetaProvidersData | null): n
   const betaCount = (bp.copilot?.enabled ? 1 : 0) + (settings.codex?.enabled ? 2 : 0) + codexCredits
   const codexPaceExtra = beta?.codex?.pace?.available ? 18 : 0
   const resetCreditsExtra = (beta?.codex?.rateLimitResetCreditsAvailable ?? 0) > 0 ? 14 : 0
-  return DETAIL_H_BASE + betaCount * DETAIL_BETA_H + codexPaceExtra + resetCreditsExtra + (bp.antigravity?.enabled ? 100 : 0)
+  return DETAIL_H_BASE + betaCount * DETAIL_BETA_H + codexPaceExtra + resetCreditsExtra + extraQuotaDetailHeight(settings)
 }
 
 function getUltraHeight(settings: Settings, usage?: UsageData | null, beta?: BetaProvidersData | null): number {
@@ -221,8 +248,9 @@ function getUltraHeight(settings: Settings, usage?: UsageData | null, beta?: Bet
     // 残高行はクレジットを持つアカウントでのみ出るので、データ確認後にだけ数える
     if ((settings.tray.showCodexCredits ?? true) && beta?.codex?.hasCredits) count++
   }
+  count += extraQuotaBarCount(settings)
   count = Math.max(count, 1)
-  return ULTRA_HANDLE_H + count * ULTRA_BAR_H - 2 + ULTRA_PAD + (bp.antigravity?.enabled ? 48 : 0)
+  return ULTRA_HANDLE_H + count * ULTRA_BAR_H - 2 + ULTRA_PAD
 }
 
 function getWindowSize(mode: ViewMode, settings: Settings, usage?: UsageData | null, beta?: BetaProvidersData | null, ccPace?: CcPaceData | null): { w: number; h: number } {
@@ -909,15 +937,42 @@ ipcMain.on('set-window-opacity', (event, opacity: number) => {
 })
 // Beta providers
 ipcMain.handle('get-beta-data', () => lastBeta)
-ipcMain.handle('get-antigravity-command', () => {
-  if (process.platform !== 'darwin') return null
-  const script = join(app.isPackaged ? process.resourcesPath : app.getAppPath(), 'resources', 'antigravity-statusline.py')
+// Gemini（Antigravity CLI）・Grok（公式の使用量表示の取り込み）。macOS のみ
+const extraResource = (...parts: string[]) => join(app.isPackaged ? process.resourcesPath : app.getAppPath(), 'resources', ...parts)
+ipcMain.handle('get-extra-quota-info', (): ExtraQuotaInfo => {
+  if (process.platform !== 'darwin') return { antigravityCommand: null, grokImport: false }
   const quote = (path: string) => "'" + path.replace(/'/g, "'\\''") + "'"
-  return ['python3', quote(script), quote(join(app.getPath('userData'), quotaFilename))].join(' ')
+  return {
+    antigravityCommand: ['python3', quote(extraResource('antigravity-statusline.py')), quote(join(app.getPath('userData'), quotaFilename))].join(' '),
+    grokImport: true,
+  }
 })
-ipcMain.handle('get-antigravity-quota', () => {
-  if (process.platform !== 'darwin' || loadSettings().betaProviders?.antigravity?.enabled !== true) return null
-  return readAntigravityQuota(join(app.getPath('userData'), quotaFilename))
+ipcMain.handle('get-extra-quotas', async (): Promise<ExtraQuotas> => {
+  if (process.platform !== 'darwin') return { gemini: null, grok: null }
+  const bp = loadSettings().betaProviders
+  return {
+    gemini: bp?.antigravity?.enabled === true ? await readGeminiStatus(join(app.getPath('userData'), quotaFilename)) : null,
+    grok: bp?.grok?.enabled === true ? await readGrokStatus(join(app.getPath('userData'), grokFilename)) : null,
+  }
+})
+ipcMain.handle('get-grok-status', () => process.platform === 'darwin' ? readGrokStatus(join(app.getPath('userData'), grokFilename)) : null)
+ipcMain.handle('import-grok-usage', async (_e, kind: unknown, input: unknown): Promise<GrokImportResult> => {
+  if (process.platform !== 'darwin') return { ok: false, error: 'unsupported' }
+  let payload: Buffer | string
+  if (kind === 'text' && typeof input === 'string' && input.length <= 25_000) payload = input
+  else if (kind === 'image' && input instanceof Uint8Array && input.byteLength > 0 && input.byteLength <= 8 * 1024 * 1024) payload = Buffer.from(input)
+  else return { ok: false, error: kind === 'image' ? 'image' : 'unreadable' }
+  const reading = await runGrokReader(extraResource('grok', 'grok_usage_reader.py'), kind, payload)
+  if ('error' in reading) return { ok: false, error: reading.error }
+  const file = join(app.getPath('userData'), grokFilename)
+  await saveGrokReading(file, reading, kind)
+  return { ok: true, status: await readGrokStatus(file) }
+})
+ipcMain.handle('clear-grok-usage', async () => {
+  if (process.platform !== 'darwin') return null
+  const file = join(app.getPath('userData'), grokFilename)
+  await clearGrokReading(file)
+  return readGrokStatus(file)
 })
 ipcMain.handle('get-cc-pace-data', () => lastCcPace)
 ipcMain.handle('get-copilot-login-status', () => copilotFetcher.getLoginStatus())

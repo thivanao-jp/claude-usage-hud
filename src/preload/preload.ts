@@ -49,8 +49,11 @@ contextBridge.exposeInMainWorld('api', {
   getCcPaceData: () => ipcRenderer.invoke('get-cc-pace-data'),
   // Beta providers
   getBetaData: () => ipcRenderer.invoke('get-beta-data'),
-  getAntigravityQuota: () => ipcRenderer.invoke('get-antigravity-quota'),
-  getAntigravityCommand: () => ipcRenderer.invoke('get-antigravity-command'),
+  getExtraQuotaInfo: () => ipcRenderer.invoke('get-extra-quota-info'),
+  getExtraQuotas: () => ipcRenderer.invoke('get-extra-quotas'),
+  getGrokStatus: () => ipcRenderer.invoke('get-grok-status'),
+  importGrokUsage: (kind: 'image' | 'text', input: Uint8Array | string) => ipcRenderer.invoke('import-grok-usage', kind, input),
+  clearGrokUsage: () => ipcRenderer.invoke('clear-grok-usage'),
   getCopilotLoginStatus: () => ipcRenderer.invoke('get-copilot-login-status'),
   getCodexLoginStatus: () => ipcRenderer.invoke('get-codex-login-status'),
   getCodexAuthState: () => ipcRenderer.invoke('get-codex-auth-state'),

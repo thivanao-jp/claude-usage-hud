@@ -7,6 +7,7 @@ import { WEEKLY_FIELD_DEFS } from '../fieldDefs'
 import { DEFAULT_CREDIT_GAUGE_MAX } from '../codexCredits'
 import type { CodexAuthState, CodexLoginErrorCode } from '../../../shared/codexAuth'
 import type { TranslationKey } from '../i18n'
+import type { ExtraQuotaInfo, GeminiStatus, GrokStatus, QuotaState } from '../../../shared/extraQuotas'
 
 type ProviderStatus = 'logged-in' | 'logged-out' | 'unknown'
 
@@ -53,7 +54,11 @@ export function SettingsView({ onSettingsChange }: Props) {
   const [appVersion, setAppVersion] = useState('')
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus>({ state: 'idle' })
   const [copilotStatus, setCopilotStatus] = useState<ProviderStatus>('unknown')
-  const [antigravityCommand, setAntigravityCommand] = useState<string | null>(null)
+  const [extraInfo, setExtraInfo] = useState<ExtraQuotaInfo>({ antigravityCommand: null, grokImport: false })
+  const [geminiStatus, setGeminiStatus] = useState<GeminiStatus | null>(null)
+  const [grokStatus, setGrokStatus] = useState<GrokStatus | null>(null)
+  const [grokMessage, setGrokMessage] = useState<{ text: string; error: boolean } | null>(null)
+  const [grokBusy, setGrokBusy] = useState(false)
   const [codexAuth, setCodexAuth] = useState<CodexAuthState>({ status: 'unknown', phase: 'idle', error: null })
   const [pricingCatalog, setPricingCatalog] = useState<PricingCatalogSnapshot | null>(null)
   const [pricingRefreshing, setPricingRefreshing] = useState(false)
@@ -64,7 +69,7 @@ export function SettingsView({ onSettingsChange }: Props) {
     window.api.getUsage().then(r => setCurrentUsage(r.usage))
     window.api.getAppVersion().then(setAppVersion)
     window.api.getCopilotLoginStatus().then(setCopilotStatus)
-    window.api.getAntigravityCommand().then(setAntigravityCommand).catch(() => {})
+    window.api.getExtraQuotaInfo().then(setExtraInfo).catch(() => {})
     window.api.getCodexAuthState().then(setCodexAuth)
     window.api.getPricingCatalog().then(setPricingCatalog)
     const offLogin = window.api.onLoginStatusChanged(status => setLoginStatus(status))
@@ -73,6 +78,77 @@ export function SettingsView({ onSettingsChange }: Props) {
     const offCodex = window.api.onCodexAuthStateChanged(setCodexAuth)
     return () => { offLogin(); offUpdate(); offPricing(); offCodex() }
   }, [])
+
+  // Gemini・Grok の状態（保存済みの設定に関係なく、受信・取り込みの有無を示す）
+  useEffect(() => {
+    let active = true
+    let timer: ReturnType<typeof setTimeout>
+    async function refresh() {
+      const [quotas, grok] = await Promise.all([
+        window.api.getExtraQuotas().catch(() => null),
+        window.api.getGrokStatus().catch(() => null),
+      ])
+      if (!active) return
+      setGeminiStatus(quotas?.gemini ?? null)
+      setGrokStatus(grok)
+      timer = setTimeout(refresh, 3000)
+    }
+    void refresh()
+    return () => { active = false; clearTimeout(timer) }
+  }, [])
+
+  async function importGrok(kind: 'image' | 'text', input: Uint8Array | string) {
+    setGrokBusy(true)
+    setGrokMessage({ text: t('grokReading'), error: false })
+    try {
+      const result = await window.api.importGrokUsage(kind, input)
+      if (result.ok) {
+        setGrokStatus(result.status)
+        const w = result.status.weekly
+        setGrokMessage(w
+          ? { text: t('grokImported', w.used, w.reset ? new Date(w.reset).toLocaleString(lang, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) : '—'), error: false }
+          : { text: t('grokError_reset'), error: true })
+      } else {
+        const key = `grokError_${result.error}` as TranslationKey
+        setGrokMessage({ text: t(key) === key ? t('grokError_unreadable') : t(key), error: true })
+      }
+    } catch {
+      setGrokMessage({ text: t('grokError_unreadable'), error: true })
+    } finally {
+      setGrokBusy(false)
+    }
+  }
+
+  async function importGrokFile(file: File | undefined | null) {
+    if (!file || !['image/png', 'image/jpeg'].includes(file.type) || file.size > 8 * 1024 * 1024) {
+      setGrokMessage({ text: t('grokError_image'), error: true })
+      return
+    }
+    await importGrok('image', new Uint8Array(await file.arrayBuffer()))
+  }
+
+  async function handleGrokPaste(e: React.ClipboardEvent) {
+    e.preventDefault()
+    if (grokBusy) return
+    const items = Array.from(e.clipboardData?.items ?? [])
+    const image = items.find(item => item.kind === 'file' && item.type.startsWith('image/'))?.getAsFile()
+    if (image) { await importGrokFile(image); return }
+    const text = e.clipboardData?.getData('text/plain')
+    if (text?.trim()) { await importGrok('text', text); return }
+    setGrokMessage({ text: t('grokError_unreadable'), error: true })
+  }
+
+  function quotaStateLine(state: QuotaState | undefined, at: number | null | undefined, source: string) {
+    const time = at != null ? new Date(at).toLocaleString(lang, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) : ''
+    const color = state === 'ok' ? '#4caf50' : state === 'expired' ? '#e0a12b' : '#888'
+    const label = state === 'ok' ? `${t('quotaStateOk', time)} · ${source}` : state === 'expired' ? t('quotaStateExpired', time) : t('quotaStateMissing')
+    return (
+      <span data-quota-status={state ?? 'missing'} style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11 }}>
+        <span style={{ width: 7, height: 7, borderRadius: '50%', background: color, display: 'inline-block', flexShrink: 0 }} />
+        <span style={{ color: '#888' }}>{label}</span>
+      </span>
+    )
+  }
 
   async function handleCodexLogin() {
     setCodexAuth(state => ({ ...state, phase: 'starting', error: null }))
@@ -213,18 +289,61 @@ export function SettingsView({ onSettingsChange }: Props) {
           </div>
           <div style={{ fontSize: 11, color: th.textFaint2, paddingLeft: 20 }}>{t('betaCopilotDesc')}</div>
         </div>
-        {antigravityCommand && <div style={{ borderTop: `1px solid ${th.borderSection}`, marginTop: 12, paddingTop: 12 }}>
-          <CheckRow label="Antigravity CLI β"
-            checked={s.betaProviders?.antigravity?.enabled === true}
-            onChange={v => upd(p => ({ ...p, betaProviders: { ...p.betaProviders, antigravity: { enabled: v } } }))}
-            th={th}
-          />
-          {s.betaProviders?.antigravity?.enabled && <div style={{ paddingLeft: 20, fontSize: 11, color: th.textSub }}>
+        {extraInfo.antigravityCommand && <div data-settings="gemini" style={{ borderTop: `1px solid ${th.borderSection}`, marginTop: 12, paddingTop: 12 }}>
+          <div style={{ fontSize: 11, fontWeight: 600, color: th.textMuted, marginBottom: 6 }}>{t('geminiSettingsTitle')} <span style={{ color: '#e0a12b' }}>β</span></div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+            <CheckRow label={t('geminiShowLabel')}
+              checked={s.betaProviders?.antigravity?.enabled === true}
+              onChange={v => upd(p => ({ ...p, betaProviders: { ...p.betaProviders, antigravity: { enabled: v } } }))}
+              th={th}
+            />
+            <span style={{ marginLeft: 'auto' }}>{quotaStateLine(geminiStatus?.state, geminiStatus?.receivedAt, t('geminiSourceShort'))}</span>
+          </div>
+          <div style={{ fontSize: 11, color: th.textFaint2, paddingLeft: 20 }}>{t('geminiSource')}</div>
+          {s.betaProviders?.antigravity?.enabled && <div style={{ paddingLeft: 20, fontSize: 11, color: th.textSub, marginTop: 6 }}>
             <p>{t('antigravitySetup')}</p>
             <code style={{ userSelect: 'text', display: 'block', overflowWrap: 'anywhere', marginTop: 4 }}>
-              {JSON.stringify({ statusLine: { type: 'command', command: antigravityCommand, stack_with_default: true } })}
+              {JSON.stringify({ statusLine: { type: 'command', command: extraInfo.antigravityCommand, stack_with_default: true } })}
             </code>
           </div>}
+        </div>}
+        {extraInfo.grokImport && <div data-settings="grok" style={{ borderTop: `1px solid ${th.borderSection}`, marginTop: 12, paddingTop: 12 }}>
+          <div style={{ fontSize: 11, fontWeight: 600, color: th.textMuted, marginBottom: 6 }}>{t('grokSettingsTitle')} <span style={{ color: '#e0a12b' }}>β</span></div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+            <CheckRow label={t('grokShowLabel')}
+              checked={s.betaProviders?.grok?.enabled === true}
+              onChange={v => upd(p => ({ ...p, betaProviders: { ...p.betaProviders, grok: { enabled: v } } }))}
+              th={th}
+            />
+            <span style={{ marginLeft: 'auto' }}>{quotaStateLine(grokStatus?.state, grokStatus?.observedAt, grokStatus?.source === 'image' ? t('grokSourceImage') : t('grokSourceText'))}</span>
+          </div>
+          <div style={{ fontSize: 11, color: th.textFaint2, paddingLeft: 20 }}>{t('grokSource')}</div>
+          <div style={{ paddingLeft: 20, marginTop: 8 }}>
+            <div
+              id="grok-paste"
+              role="textbox"
+              tabIndex={0}
+              aria-label={t('grokPasteHint')}
+              contentEditable
+              suppressContentEditableWarning
+              onBeforeInput={e => e.preventDefault()}
+              onKeyDown={e => { if (!(e.metaKey || e.ctrlKey)) e.preventDefault() }}
+              onPaste={handleGrokPaste}
+              onDrop={e => { e.preventDefault(); void importGrokFile(e.dataTransfer.files?.[0]) }}
+              onDragOver={e => e.preventDefault()}
+              style={{ ...inputStyle, minHeight: 44, fontSize: 12, color: th.textFaint, cursor: 'text', caretColor: 'transparent', display: 'flex', alignItems: 'center' }}
+            >{grokBusy ? t('grokReading') : t('grokPasteHint')}</div>
+            <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
+              <label style={{ ...secondaryBtn, fontSize: 11 }}>
+                {t('grokPickImage')}
+                <input type="file" accept="image/png,image/jpeg" hidden disabled={grokBusy}
+                  onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; void importGrokFile(f) }} />
+              </label>
+              <button disabled={grokBusy || grokStatus?.state === 'missing'} style={{ ...secondaryBtn, fontSize: 11 }}
+                onClick={async () => { setGrokStatus(await window.api.clearGrokUsage()); setGrokMessage(null) }}>{t('grokClear')}</button>
+            </div>
+            {grokMessage && <div role={grokMessage.error ? 'alert' : 'status'} style={{ fontSize: 12, marginTop: 6, color: grokMessage.error ? '#e57373' : th.textSub }}>{grokMessage.text}</div>}
+          </div>
         </div>}
       </Section>
 
@@ -294,6 +413,17 @@ export function SettingsView({ onSettingsChange }: Props) {
           <CheckRow label={t('codexSecondary')} checked={s.tray.showCodexSecondary ?? true} onChange={v => upd(p => ({ ...p, tray: { ...p.tray, showCodexSecondary: v } }))} th={th} />
           <CheckRow label={t('codexCredits')} checked={s.tray.showCodexCredits ?? true} onChange={v => upd(p => ({ ...p, tray: { ...p.tray, showCodexCredits: v } }))} th={th} />
         </div>
+        {(extraInfo.antigravityCommand || extraInfo.grokImport) && <>
+          <Label th={th}>Gemini · Grok — {t('showInTray')}</Label>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, opacity: s.betaProviders?.antigravity?.enabled || s.betaProviders?.grok?.enabled ? 1 : 0.5 }}>
+            <CheckRow label={t('trayGemini5h')} checked={s.betaProviders?.antigravity?.enabled === true && (s.tray.showGemini5h ?? true)}
+              onChange={v => upd(p => ({ ...p, tray: { ...p.tray, showGemini5h: v }, betaProviders: v ? { ...p.betaProviders, antigravity: { enabled: true } } : p.betaProviders }))} th={th} />
+            <CheckRow label={t('trayGeminiWeekly')} checked={s.betaProviders?.antigravity?.enabled === true && (s.tray.showGeminiWeekly ?? true)}
+              onChange={v => upd(p => ({ ...p, tray: { ...p.tray, showGeminiWeekly: v }, betaProviders: v ? { ...p.betaProviders, antigravity: { enabled: true } } : p.betaProviders }))} th={th} />
+            <CheckRow label={t('trayGrokWeekly')} checked={s.betaProviders?.grok?.enabled === true}
+              onChange={v => upd(p => ({ ...p, betaProviders: { ...p.betaProviders, grok: { enabled: v } } }))} th={th} />
+          </div>
+        </>}
         <Label th={th}>{t('codexCreditGauge')}</Label>
         <input
           type="number"

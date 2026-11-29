@@ -1,4 +1,4 @@
-import { AntigravityQuota } from './AntigravityQuota'
+import { ExtraQuotaBars } from './ExtraQuotas'
 import { useEffect, useRef } from 'react'
 import { UsageData, Settings, ExtraUsage, UsageEntry, BetaProvidersData, CcPaceData } from '../types'
 import { useT } from '../LangContext'
@@ -315,7 +315,7 @@ export function CompactView({ usage, settings, beta, lastSuccessAt, isStale, ccP
           )
         })()}
 
-        {settings.betaProviders?.antigravity?.enabled && <AntigravityQuota mode="compact" />}
+        <ExtraQuotaBars settings={settings} barRegion={barRegion} barTextStyle={barTextStyle} />
         {/* Beta provider bars */}
         {settings.betaProviders?.copilot?.enabled && (() => {
           const d = beta?.copilot ?? null

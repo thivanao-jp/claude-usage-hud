@@ -48,7 +48,7 @@ Always-on-top floating window showing usage bars at a glance.
 - **EX** — Extra usage (monthly add-on credits, when enabled)
 - **Codex** — Current Codex rate-limit windows from the official Codex CLI (when enabled)
 - **Fuel / range** — Claude Code shows approximate `$/min` using model-specific pricing; Codex shows quota `%/min` and estimated time to its primary limit
-- **β** — Optional GitHub Copilot usage and Antigravity CLI quota reports on macOS
+- **β** — Optional GitHub Copilot usage, and on macOS Gemini (Antigravity CLI reports) and Grok (imported from the official usage display)
 
 ### Detail View
 Expanded view with full usage cards, reset times, and a usage history chart.
@@ -73,11 +73,17 @@ Enable each provider individually in **Settings → β Providers**. When data is
 
 > Codex uses its documented App Server API. GitHub Copilot remains an experimental integration that uses CLI-derived data.
 
-#### Antigravity CLI beta (macOS, Python 3)
+#### Gemini (Antigravity CLI) beta (macOS, Python 3)
 
-Enable **Antigravity CLI β** in Settings, copy the displayed JSON and save the HUD settings. To try it for one interactive session, save the JSON in a separate file and run `agy --settings /path/to/hud-session.json`. This also works if you have a custom status line in your usual sessions. For persistent use, merge the displayed `statusLine` entry into the official CLI settings. [Official status line documentation](https://antigravity.google/docs/cli/statusline/)
+Under **Gemini (Antigravity)** in Settings, check "Show Gemini in the HUD", copy the displayed JSON and save the HUD settings. To try it for one interactive session, save the JSON in a separate file and run `agy --settings /path/to/hud-session.json`. For persistent use, merge the displayed `statusLine` entry into the official CLI settings (`~/.gemini/antigravity-cli/settings.json`). [Official status line documentation](https://antigravity.google/docs/cli/statusline/)
 
-Open `/usage` in the official CLI. The HUD shows the remaining five-hour and weekly percentages for the Gemini and Claude / GPT groups. The heading shows the last CLI notification time, and ↻ in Detail shows the next reported reset. A dash appears for missing data, after a reset crosses the observation time, or after ten minutes without a notification. The bundled script saves only the receipt time and quota measurements locally. To stop, disable the HUD checkbox and close the dedicated session, or remove the status line command if you configured it permanently.
+Open `/usage` in the official CLI. Compact, Ultra and Detail then show the percent used of the Gemini five-hour and weekly buckets. The separate Claude / GPT bucket that Antigravity also reports is not shown. Settings and Detail show when the CLI last reported. After ten minutes without a report the rows say "expired"; before the first report they say "No data yet". Old numbers are not shown. The bundled script saves only the receipt time and quota measurements locally.
+
+#### Grok beta (macOS)
+
+xAI offers no official way for other apps to read a Grok plan's usage, so the HUD only shows a value you import from the official usage display (Grok Build `/usage`, or Settings → Usage on grok.com). Under **Grok** in Settings, check "Show Grok in the HUD", click the import box and press ⌘V. Both a screenshot (⌃⇧⌘4 around the weekly card) and copied text work; you can also choose a PNG or JPEG.
+
+A value is imported only when both the weekly total and the reset time are readable. Per-product rows alone (Grok Build, Cursor, ...) or several competing percentages are rejected. Images are read on this Mac with Tesseract (Homebrew; Japanese and English data are bundled), six times at different scales and layouts, and accepted only when all successful reads agree. Images and recognised text are not stored; only the percent used, the reset time and the import time are. The row says "expired" after the reset time and "No data yet" before the first import.
 
 ### Multilingual
 English and Japanese, with automatic OS language detection.
@@ -131,7 +137,7 @@ English and Japanese, with automatic OS language detection.
 | **Floating Window** | Always on top, opacity |
 | **Alerts** | Notification threshold (%) per usage window |
 | **OpenAI Codex** | Enable official Codex usage tracking and configure its tray/alert windows |
-| **β Providers** | Enable GitHub Copilot and Antigravity CLI (macOS) individually |
+| **β Providers** | Enable GitHub Copilot, Gemini (Antigravity CLI) and Grok (macOS) individually |
 
 ---
 

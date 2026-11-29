@@ -23,6 +23,8 @@ export interface Settings {
     showCodexPrimary?: boolean
     showCodexSecondary?: boolean
     showCodexCredits?: boolean
+    showGemini5h?: boolean
+    showGeminiWeekly?: boolean
     // deprecated (migration用、削除しない)
     show7d?: boolean
     showOauth?: boolean
@@ -54,6 +56,7 @@ export interface Settings {
   betaProviders?: {
     copilot?: { enabled: boolean }
     antigravity?: { enabled: boolean }
+    grok?: { enabled: boolean }
   }
   codex?: {
     enabled: boolean

@@ -61,6 +61,8 @@ export interface Settings {
     showCodexPrimary?: boolean
     showCodexSecondary?: boolean
     showCodexCredits?: boolean
+    showGemini5h?: boolean
+    showGeminiWeekly?: boolean
     // deprecated (migration用、削除しない)
     show7d?: boolean
     showOauth?: boolean
@@ -90,6 +92,7 @@ export interface Settings {
   betaProviders?: {
     copilot?: { enabled: boolean }
     antigravity?: { enabled: boolean }
+    grok?: { enabled: boolean }
   }
   codex?: {
     enabled: boolean
@@ -257,8 +260,11 @@ declare global {
       getCcPaceData: () => Promise<CcPaceData>
       // Beta providers
       getBetaData: () => Promise<BetaProvidersData>
-      getAntigravityQuota: () => Promise<import('../../shared/antigravity').AntigravitySnapshot | null>
-      getAntigravityCommand: () => Promise<string | null>
+      getExtraQuotaInfo: () => Promise<import('../../shared/extraQuotas').ExtraQuotaInfo>
+      getExtraQuotas: () => Promise<import('../../shared/extraQuotas').ExtraQuotas>
+      getGrokStatus: () => Promise<import('../../shared/extraQuotas').GrokStatus | null>
+      importGrokUsage: (kind: 'image' | 'text', input: Uint8Array | string) => Promise<import('../../shared/extraQuotas').GrokImportResult>
+      clearGrokUsage: () => Promise<import('../../shared/extraQuotas').GrokStatus | null>
       getCopilotLoginStatus: () => Promise<'logged-in' | 'logged-out' | 'unknown'>
       getCodexLoginStatus: () => Promise<'logged-in' | 'logged-out' | 'unknown'>
       showCopilotLoginWindow: () => Promise<void>
