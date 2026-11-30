@@ -51,6 +51,7 @@ contextBridge.exposeInMainWorld('api', {
   getBetaData: () => ipcRenderer.invoke('get-beta-data'),
   getExtraQuotaInfo: () => ipcRenderer.invoke('get-extra-quota-info'),
   getExtraQuotas: () => ipcRenderer.invoke('get-extra-quotas'),
+  getGeminiStatus: () => ipcRenderer.invoke('get-gemini-status'),
   getGrokStatus: () => ipcRenderer.invoke('get-grok-status'),
   importGrokUsage: (kind: 'image' | 'text', input: Uint8Array | string) => ipcRenderer.invoke('import-grok-usage', kind, input),
   clearGrokUsage: () => ipcRenderer.invoke('clear-grok-usage'),

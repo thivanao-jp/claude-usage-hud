@@ -84,12 +84,12 @@ export function SettingsView({ onSettingsChange }: Props) {
     let active = true
     let timer: ReturnType<typeof setTimeout>
     async function refresh() {
-      const [quotas, grok] = await Promise.all([
-        window.api.getExtraQuotas().catch(() => null),
+      const [gemini, grok] = await Promise.all([
+        window.api.getGeminiStatus().catch(() => null),
         window.api.getGrokStatus().catch(() => null),
       ])
       if (!active) return
-      setGeminiStatus(quotas?.gemini ?? null)
+      setGeminiStatus(gemini)
       setGrokStatus(grok)
       timer = setTimeout(refresh, 3000)
     }

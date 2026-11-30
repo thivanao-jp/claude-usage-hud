@@ -955,6 +955,7 @@ ipcMain.handle('get-extra-quotas', async (): Promise<ExtraQuotas> => {
     grok: bp?.grok?.enabled === true ? await readGrokStatus(join(app.getPath('userData'), grokFilename)) : null,
   }
 })
+ipcMain.handle('get-gemini-status', () => process.platform === 'darwin' ? readGeminiStatus(join(app.getPath('userData'), quotaFilename)) : null)
 ipcMain.handle('get-grok-status', () => process.platform === 'darwin' ? readGrokStatus(join(app.getPath('userData'), grokFilename)) : null)
 ipcMain.handle('import-grok-usage', async (_e, kind: unknown, input: unknown): Promise<GrokImportResult> => {
   if (process.platform !== 'darwin') return { ok: false, error: 'unsupported' }

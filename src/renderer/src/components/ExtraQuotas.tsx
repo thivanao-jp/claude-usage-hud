@@ -127,12 +127,19 @@ export function ExtraQuotaBars({ settings, barRegion, barTextStyle }: {
             <div style={barTextStyle}>
               <span style={{ width: 56, flexShrink: 0, fontSize: 9, overflow: 'hidden', whiteSpace: 'nowrap' }}>{row.compactLabel}</span>
               {has ? <>
-                <span style={{ width: 78, flexShrink: 0, overflow: 'hidden', whiteSpace: 'nowrap' }}>
-                  {reset ? reset.toLocaleDateString([], { month: 'numeric', day: 'numeric', weekday: 'short' }) : t('quotaUnused')}
-                </span>
-                <span style={{ width: 58, flexShrink: 0, overflow: 'hidden', whiteSpace: 'nowrap' }}>
-                  {reset ? reset.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
-                </span>
+                {reset ? <>
+                  <span style={{ width: 78, flexShrink: 0, overflow: 'hidden', whiteSpace: 'nowrap' }}>
+                    {reset.toLocaleDateString([], { month: 'numeric', day: 'numeric', weekday: 'short' })}
+                  </span>
+                  <span style={{ width: 58, flexShrink: 0, overflow: 'hidden', whiteSpace: 'nowrap' }}>
+                    {reset.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                  </span>
+                </> : (
+                  // 満タンの枠はリセット日時が無いので、日付と時刻の欄をまとめて「未使用」を書く
+                  <span style={{ width: 136, flexShrink: 0, overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis', fontSize: 10, opacity: 0.85 }}>
+                    {t('quotaUnused')}
+                  </span>
+                )}
                 <span style={{ width: 30, flexShrink: 0, textAlign: 'right' }}>{rel.major}</span>
                 <span style={{ width: 24, flexShrink: 0, textAlign: 'right' }}>{rel.minor}</span>
                 <span style={{ flex: 1, textAlign: 'right' }}>{pct}%</span>

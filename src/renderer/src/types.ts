@@ -262,6 +262,7 @@ declare global {
       getBetaData: () => Promise<BetaProvidersData>
       getExtraQuotaInfo: () => Promise<import('../../shared/extraQuotas').ExtraQuotaInfo>
       getExtraQuotas: () => Promise<import('../../shared/extraQuotas').ExtraQuotas>
+      getGeminiStatus: () => Promise<import('../../shared/extraQuotas').GeminiStatus | null>
       getGrokStatus: () => Promise<import('../../shared/extraQuotas').GrokStatus | null>
       importGrokUsage: (kind: 'image' | 'text', input: Uint8Array | string) => Promise<import('../../shared/extraQuotas').GrokImportResult>
       clearGrokUsage: () => Promise<import('../../shared/extraQuotas').GrokStatus | null>

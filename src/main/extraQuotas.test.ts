@@ -82,7 +82,8 @@ describe('Grok imported weekly usage', () => {
 })
 
 const script = join(__dirname, '../../resources/grok/grok_usage_reader.py')
-describe.skipIf(process.platform !== 'darwin' || !existsSync('/usr/bin/python3'))('Grok reader (copied text)', () => {
+// 実際に python3 を起動するので、負荷の高い CI では既定の5秒を超えることがある
+describe.skipIf(process.platform !== 'darwin' || !existsSync('/usr/bin/python3'))('Grok reader (copied text)', { timeout: 30_000 }, () => {
   const soon = new Date(Date.now() + 2 * 86400_000)
   const pad = (n: number) => String(n).padStart(2, '0')
   const iso = `${soon.getFullYear()}-${pad(soon.getMonth() + 1)}-${pad(soon.getDate())} 14:25`
