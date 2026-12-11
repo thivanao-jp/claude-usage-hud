@@ -583,16 +583,23 @@ function openSettingsWindow(): void {
 
 // ---- Data Update ----
 
+/** Resize the HUD so every enabled provider bar fits. Returns the size actually applied. */
+function updateHudWindowHeight(): { w: number; h: number } | null {
+  if (!hudWindow || hudWindow.isDestroyed()) return null
+  const s = loadSettings()
+  const size = clampHudSize(getWindowSize(s.viewMode, s, lastUsage, lastBeta, lastCcPace))
+  hudWindow.setSize(size.w, size.h)
+  if (s.viewMode === 'ultra') {
+    const { x, y } = getUltraSnapPosition(s.window.ultraPosition ?? 'top-right', size.w, hudWindow)
+    hudWindow.setPosition(x, y)
+  }
+  return size
+}
+
 function sendToHud(isStale: boolean): void {
   if (!hudWindow || hudWindow.isDestroyed()) return
   // Resize after each update so newly reported provider bars are not clipped.
-  const s = loadSettings()
-  const { w, h } = clampHudSize(getWindowSize(s.viewMode, s, lastUsage, lastBeta, lastCcPace))
-  hudWindow.setSize(w, h)
-  if (s.viewMode === 'ultra') {
-    const { x, y } = getUltraSnapPosition(s.window.ultraPosition ?? 'top-right', w, hudWindow)
-    hudWindow.setPosition(x, y)
-  }
+  updateHudWindowHeight()
   hudWindow.webContents.send('usage-update', {
     usage: lastUsage,
     profile: lastProfile,
@@ -1118,9 +1125,18 @@ function buildScreenshotSettings(base: Settings): Settings {
       showCodexPrimary: true,
       showCodexSecondary: true,
       showCodexCredits: true,
+      showGrokWeekly: true,
+      showGrokMonthly: true,
+      showAgy5h: true,
+      showAgyWeekly: true,
     },
-    window: { ...base.window, ultraPosition: 'top-right' },
-    betaProviders: { copilot: { enabled: true } },
+    // 前回の撮影で記憶した配置を戻すと、compact のはずの1枚目が detail のまま撮られる
+    window: { ...base.window, ultraPosition: 'top-right', layouts: {} },
+    betaProviders: {
+      copilot: { enabled: true },
+      grok: { enabled: true },
+      agy: { enabled: true },
+    },
     codex: { enabled: true },
     alerts: { five_hour: 90, seven_day: 90 },
   }
@@ -1147,8 +1163,20 @@ function buildScreenshotProfile(): ProfileData {
 function buildScreenshotBeta(): BetaProvidersData {
   return {
     copilot: { used: 220, limit: 500, utilization: 44, resetDate: isoInHours(12 * 24), planType: 'business' },
-    grok: null,
-    agy: null,
+    // 週次のみ（月次枠を返さないプラン）。リセットは約4.5日後。
+    grok: {
+      status: 'ok',
+      planType: 'SuperGrok',
+      weekly: { utilization: 28, resetDate: isoInHours(4.5 * 24) },
+      monthly: null,
+    },
+    // 5h は残り約4.1時間、週次は残り約4.6日（どちらも枠の内側）。
+    agy: {
+      status: 'ok',
+      version: null,
+      fiveHour: { utilization: 18, resetDate: isoInHours(4.1) },
+      weekly: { utilization: 34, resetDate: isoInHours(4.6 * 24) },
+    },
     codex: {
       used: 52, limit: 100, utilization: 52, resetDate: isoInHours(2 * 24), unit: '7d',
       fiveHourUtilization: 35, fiveHourResetDate: isoInHours(2.1),
@@ -1234,7 +1262,8 @@ async function captureFullPage(win: BrowserWindow, filePath: string): Promise<vo
   let zoom = 1
   let targetHeight = Math.ceil(contentHeight)
   if (targetHeight > maxDip) {
-    zoom = Math.max(0.5, (maxDip - 10) / contentHeight)
+    // Grok / Antigravity の設定行でページがさらに長くなる。0.5 だと日本語版がワークエリアを超えて切れる。
+    zoom = Math.max(0.25, (maxDip - 10) / contentHeight)
     win.webContents.setZoomFactor(zoom)
     await sleep(200)
     targetHeight = Math.min(maxDip, Math.ceil(contentHeight * zoom))
@@ -1266,6 +1295,90 @@ async function waitForSelector(win: BrowserWindow, selector: string, timeoutMs =
   return false
 }
 
+/** デモのバーラベルが描画されるまで待つ（プレースホルダの "Grok" / "Agy" では一致しない）。 */
+async function waitForTexts(win: BrowserWindow, texts: string[], timeoutMs = 4000): Promise<boolean> {
+  const start = Date.now()
+  const probe = `(() => { const body = document.body ? document.body.innerText : ''; return ${JSON.stringify(texts)}.every(t => body.includes(t)); })()`
+  while (Date.now() - start < timeoutMs) {
+    if (win.isDestroyed()) return false
+    try {
+      if (await win.webContents.executeJavaScript(probe)) return true
+    } catch { /* ページ未ロード */ }
+    await sleep(100)
+  }
+  log('screenshot: timed out waiting for text:', texts.join(', '))
+  return false
+}
+
+/** 設定画面の Copilot / Grok / Antigravity トグルがオンになるまで待つ（言語反映後の高さで測るため）。 */
+async function waitForEnabledBetaToggles(win: BrowserWindow, timeoutMs = 4000): Promise<boolean> {
+  const start = Date.now()
+  const probe = `(() => {
+    const labels = Array.from(document.querySelectorAll('label'));
+    const on = (name) => labels.some(l => (l.textContent || '').includes(name) && l.querySelector('input[type="checkbox"]')?.checked);
+    return on('GitHub Copilot') && on('Grok') && on('Antigravity');
+  })()`
+  while (Date.now() - start < timeoutMs) {
+    if (win.isDestroyed()) return false
+    try {
+      if (await win.webContents.executeJavaScript(probe)) return true
+    } catch { /* ページ未ロード */ }
+    await sleep(100)
+  }
+  log('screenshot: timed out waiting for beta provider toggles')
+  return false
+}
+
+async function waitForHudSize(win: BrowserWindow, height: number): Promise<void> {
+  const start = Date.now()
+  while (Date.now() - start < 2000) {
+    if (win.getSize()[1] >= height - 1) return
+    await sleep(50)
+  }
+}
+
+/**
+ * 計算上の高さより中身が長いときだけ広げる。ワークエリアに収まらない場合は
+ * captureFullPage と同じくズームを下げて、下端のバーが切れないようにする。
+ */
+async function growHudToFit(win: BrowserWindow): Promise<void> {
+  const content = await measureContentHeight(win)
+  const [, contentH] = win.getContentSize()
+  if (content <= contentH + 1) return
+  const maxDip = Math.max(160, screen.getDisplayMatching(win.getBounds()).workAreaSize.height - 8)
+  let target = Math.ceil(content)
+  let zoomed = false
+  if (target > maxDip) {
+    const zoom = Math.max(0.25, (maxDip - 10) / content)
+    win.webContents.setZoomFactor(zoom)
+    await sleep(200)
+    target = Math.min(maxDip, Math.ceil(content * zoom))
+    zoomed = true
+  }
+  const [outerW, outerH] = win.getSize()
+  win.setSize(outerW, target + Math.max(0, outerH - contentH))
+  await sleep(150)
+  if (zoomed) return
+  const fitted = await measureContentHeight(win)
+  const visible = win.getContentSize()[1]
+  if (fitted > visible + 2) log('screenshot: content still taller than window', { fitted, visible })
+}
+
+/** バーが見えてから高さを確定し、リサイズが反映されてから撮る。 */
+async function captureSettledHud(filePath: string, labels: string[]): Promise<void> {
+  if (!hudWindow || hudWindow.isDestroyed()) return
+  if (hudWindow.webContents.getZoomFactor() !== 1) hudWindow.webContents.setZoomFactor(1)
+  const size = updateHudWindowHeight()
+  await waitForTexts(hudWindow, labels)
+  // バーが出た時点で usage の購読は済んでいる。時刻表示を載せるためもう一度 push し、その高さで確定する。
+  sendToHud(false)
+  const applied = updateHudWindowHeight() ?? size
+  if (applied) await waitForHudSize(hudWindow, applied.h)
+  await growHudToFit(hudWindow)
+  await captureWindow(hudWindow, filePath)
+  if (!hudWindow.isDestroyed() && hudWindow.webContents.getZoomFactor() !== 1) hudWindow.webContents.setZoomFactor(1)
+}
+
 async function runScreenshotMode(): Promise<void> {
   const outDir = join(app.getAppPath(), 'docs', 'screenshots', SCREENSHOT_LOCALE.startsWith('ja') ? 'ja' : 'en')
   mkdirSync(outDir, { recursive: true })
@@ -1281,29 +1394,38 @@ async function runScreenshotMode(): Promise<void> {
   debugClearHistory() // 隔離プロファイルを使い回した場合に前回実行分の合成履歴が残らないようにする
   debugSeedHistory(buildScreenshotHistory())
 
-  hudWindow = createHudWindow()
-  hudWindow.show()
-  await sleep(500)
+  const hud = createHudWindow()
+  hudWindow = hud
+  hud.show()
+  if (hud.webContents.isLoading()) {
+    await new Promise<void>(resolve => hud.webContents.once('did-finish-load', () => resolve()))
+  }
+  await sleep(200)
   sendToHud(false) // lastSuccessAt 等をレンダラーへ push（初回 getUsage() には含まれないため）
-  await sleep(100)
-  await captureWindow(hudWindow, join(outDir, 'compact.png'))
+
+  await captureSettledHud(join(outDir, 'compact.png'), ['Grok W', 'Agy 5h', 'Agy 7d'])
 
   switchViewMode('ultra')
-  await captureWindow(hudWindow, join(outDir, 'ultra.png'))
+  await captureSettledHud(join(outDir, 'ultra.png'), ['GkW', 'A5h', 'A7d'])
 
   switchViewMode('detail')
-  await sleep(300)
-  await clickButtonContaining(hudWindow, ['Usage History', '使用履歴'])
+  // 詳細は getBetaData() を別途取るので、週次/5h の実ラベルが出てから履歴を開く
+  await waitForTexts(hud, ['Grok weekly', 'Antigravity 5h', 'Antigravity weekly'])
+  updateHudWindowHeight()
+  await clickButtonContaining(hud, ['Usage History', '使用履歴'])
   // 固定 sleep だけに頼らず、getHistory() の IPC 往復 + Recharts のレイアウトが終わって
   // 実際にグラフの線が描画されるまで待ってから撮影する
-  await waitForSelector(hudWindow, '.recharts-line')
+  await waitForSelector(hud, '.recharts-line')
   await sleep(200)
   // 履歴チャートを開くとウィンドウ固定サイズより中身が縦に伸びるため、撮影時だけ全体が入る高さへ広げる
-  await captureFullPage(hudWindow, join(outDir, 'detail.png'))
+  await captureFullPage(hud, join(outDir, 'detail.png'))
 
   openSettingsWindow()
-  await sleep(500)
-  if (settingsWindow) await captureFullPage(settingsWindow, join(outDir, 'settings.png'))
+  if (settingsWindow) {
+    await waitForEnabledBetaToggles(settingsWindow)
+    if (!settingsWindow.isDestroyed() && !settingsWindow.isVisible()) settingsWindow.show()
+    await captureFullPage(settingsWindow, join(outDir, 'settings.png'))
+  }
 
   log('Screenshot mode complete:', outDir)
 }
