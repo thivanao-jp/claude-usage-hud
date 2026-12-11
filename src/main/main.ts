@@ -26,6 +26,7 @@ import { CodexFetcher } from './codexFetcher'
 import { GrokFetcher } from './grokFetcher'
 import { AntigravityFetcher } from './agyFetcher'
 import { getWindowSize } from './windowLayout'
+import { BetaPublishGate, seedBetaResults } from './betaUpdate'
 import { createBarIcon } from './trayIcon'
 import { pollCcUsage, getCcPaceData, getBootstrapEstimate, CcPaceData, HistoryPoint, BOOTSTRAP_LOOKBACK_MS } from './ccPaceMeter'
 import { calculateCodexPace } from './codexPaceMeter'
@@ -92,6 +93,7 @@ let lastUsage: UsageData | null = null
 let lastProfile: ProfileData | null = null
 let lastSuccessAt: Date | null = null
 let lastBeta: BetaProvidersData = { copilot: null, codex: null, grok: null, agy: null }
+const betaPublishGate = new BetaPublishGate()
 let lastCcPace: CcPaceData = getCcPaceData(null, null)
 let ccPaceTimer: ReturnType<typeof setInterval> | null = null
 
@@ -690,10 +692,19 @@ async function doUpdate(): Promise<void> {
 
 async function doUpdateBeta(): Promise<void> {
   if (SCREENSHOT_MODE) return
+  const generation = betaPublishGate.begin()
   const settings = loadSettings()
   const bp = settings.betaProviders ?? {}
-  const results: BetaProvidersData = { copilot: null, codex: null, grok: null, agy: null }
+  // Keep the previous Antigravity reading until its slower CLI poll returns.
+  // Publishing a blank snapshot here removed agy7d for a few seconds every cycle.
+  const results = seedBetaResults(lastBeta, {
+    copilot: bp.copilot?.enabled ?? false,
+    codex: settings.codex?.enabled ?? false,
+    grok: bp.grok?.enabled ?? false,
+    agy: bp.agy?.enabled ?? false,
+  })
   const publish = (): void => {
+    if (!betaPublishGate.isCurrent(generation)) return
     lastBeta = { ...results }
     if (lastUsage) updateTray(lastUsage, settings, false)
     sendToHud(lastUsage == null)
@@ -754,7 +765,8 @@ async function doUpdateBeta(): Promise<void> {
     })(),
   ])
 
-  lastBeta = results
+  if (!betaPublishGate.isCurrent(generation)) return
+  lastBeta = { ...results }
   checkBetaAlerts(results, settings)
 }
 
