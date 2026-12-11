@@ -5,6 +5,8 @@ import { useTheme } from '../ThemeContext'
 import { calcPacePct } from '../paceUtil'
 import { WEEKLY_FIELD_DEFS } from '../fieldDefs'
 import { calcCreditGauge, creditGaugeMaxOf, formatCreditBalance, formatGaugePct, hasCodexCredits } from '../codexCredits'
+import { agyProviderBars, grokProviderBars, type ProviderBar } from '../../../shared/providerBars'
+import type { TranslationKey } from '../i18n'
 
 interface Props {
   usage: UsageData | null
@@ -164,7 +166,8 @@ export function CompactView({ usage, settings, beta, lastSuccessAt, isStale, ccP
       background: th.bg,
       borderRadius: 8,
       border: `1px solid ${th.border}`,
-      overflow: 'hidden',
+      overflowX: 'hidden',
+      overflowY: 'auto',
       userSelect: 'none',
       WebkitAppRegion: barRegion as any,
     }}>
@@ -317,10 +320,11 @@ export function CompactView({ usage, settings, beta, lastSuccessAt, isStale, ccP
         {/* Beta provider bars */}
         {settings.betaProviders?.copilot?.enabled && (() => {
           const d = beta?.copilot ?? null
-          const pct = d ? Math.min(Math.round(d.utilization), 100) : 0
+          const unlimited = d?.unlimited === true
+          const pct = d && !unlimited ? Math.min(Math.round(d.utilization), 100) : 0
           const barColor = pct >= 90 ? '#e05a2b' : pct >= 70 ? '#e0a12b' : '#6e9ee8'
           const { date, time, rel } = formatReset(d?.resetDate ?? null, t('timeNow'))
-          const pacePct = d?.resetDate ? calcPacePct(d.resetDate, 30 * DAY, settings.pace) : null
+          const pacePct = d?.resetDate && !unlimited ? calcPacePct(d.resetDate, 30 * DAY, settings.pace) : null
           return (
             <div style={{ marginBottom: 4, WebkitAppRegion: barRegion as any }}>
               <div style={{ position: 'relative', height: 28, borderRadius: 4, overflow: 'hidden', background: th.bgBar }}>
@@ -331,7 +335,7 @@ export function CompactView({ usage, settings, beta, lastSuccessAt, isStale, ccP
                   <span style={{ width: 58, flexShrink: 0, overflow: 'hidden', whiteSpace: 'nowrap' }}>{d ? time : ''}</span>
                   <span style={{ width: 30, flexShrink: 0, textAlign: 'right' }}>{d ? rel.major : ''}</span>
                   <span style={{ width: 24, flexShrink: 0, textAlign: 'right' }}>{d ? rel.minor : ''}</span>
-                  <span style={{ flex: 1, textAlign: 'right' }}>{d ? `${pct}%` : '—'}</span>
+                  <span style={{ flex: 1, textAlign: 'right' }}>{unlimited ? t('copilotUnlimited') : d ? `${pct}%` : '—'}</span>
                 </div>
               </div>
               {pacePct != null && (
@@ -342,6 +346,26 @@ export function CompactView({ usage, settings, beta, lastSuccessAt, isStale, ccP
             </div>
           )
         })()}
+        <ProviderSlotBars
+          bars={[
+            ...grokProviderBars({
+              enabled: settings.betaProviders?.grok?.enabled ?? false,
+              showWeekly: settings.tray.showGrokWeekly ?? true,
+              showMonthly: settings.tray.showGrokMonthly ?? true,
+              usage: beta?.grok,
+              placeholders: true,
+            }),
+            ...agyProviderBars({
+              enabled: settings.betaProviders?.agy?.enabled ?? false,
+              show5h: settings.tray.showAgy5h ?? true,
+              showWeekly: settings.tray.showAgyWeekly ?? true,
+              usage: beta?.agy,
+              placeholders: true,
+            }),
+          ]}
+          settings={settings}
+          barRegion={barRegion}
+        />
         {settings.codex?.enabled && (() => {
           const d = beta?.codex ?? null
           const windowLabel = (minutes: number | null) => {
@@ -441,6 +465,62 @@ export function CompactView({ usage, settings, beta, lastSuccessAt, isStale, ccP
         })()}
       </div>
     </div>
+  )
+}
+
+function ProviderSlotBars({ bars, settings, barRegion }: { bars: ProviderBar[]; settings: Settings; barRegion: string }) {
+  const t = useT()
+  const th = useTheme()
+  if (bars.length === 0) return null
+  const barTextStyle: React.CSSProperties = {
+    position: 'absolute',
+    inset: 0,
+    display: 'flex',
+    alignItems: 'center',
+    padding: '0 8px',
+    fontSize: 11,
+    fontWeight: 600,
+    color: th.barText,
+    mixBlendMode: th.barTextBlend as React.CSSProperties['mixBlendMode'],
+    gap: 0,
+  }
+  return (
+    <>
+      {bars.map(bar => {
+        const has = bar.utilization != null
+        const pct = has ? Math.min(Math.round(bar.utilization!), 100) : 0
+        const barColor = pct >= 90 ? '#e05a2b' : pct >= 70 ? '#e0a12b' : bar.color
+        const reset = formatReset(bar.resetDate, t('timeNow'))
+        const pacePct = has && bar.resetDate && bar.periodMs ? calcPacePct(bar.resetDate, bar.periodMs, settings.pace) : null
+        const message = !has && bar.messageKey ? t(bar.messageKey as TranslationKey, bar.messageArg ?? '') : null
+        return (
+          <div key={bar.key} style={{ marginBottom: 4, WebkitAppRegion: barRegion as any }}>
+            <div style={{ position: 'relative', height: 28, borderRadius: 4, overflow: 'hidden', background: th.bgBar }}>
+              <div style={{ position: 'absolute', inset: 0, width: `${pct}%`, background: barColor, borderRadius: 4, transition: 'width 0.4s ease' }} />
+              <div style={barTextStyle}>
+                <span style={{ width: 56, flexShrink: 0, fontSize: 9, overflow: 'hidden', whiteSpace: 'nowrap' }}>{bar.label}</span>
+                {has ? (
+                  <>
+                    <span style={{ width: 78, flexShrink: 0, overflow: 'hidden', whiteSpace: 'nowrap' }}>{reset.date}</span>
+                    <span style={{ width: 58, flexShrink: 0, overflow: 'hidden', whiteSpace: 'nowrap' }}>{reset.time}</span>
+                    <span style={{ width: 30, flexShrink: 0, textAlign: 'right' }}>{reset.rel.major}</span>
+                    <span style={{ width: 24, flexShrink: 0, textAlign: 'right' }}>{reset.rel.minor}</span>
+                    <span style={{ flex: 1, textAlign: 'right' }}>{pct}%</span>
+                  </>
+                ) : (
+                  <span style={{ flex: 1, overflow: 'hidden', whiteSpace: 'nowrap', fontSize: 10 }}>{message ?? '—'}</span>
+                )}
+              </div>
+            </div>
+            {pacePct != null && (
+              <div style={{ height: 3, borderRadius: 1, background: th.bgBar, marginTop: 1, overflow: 'hidden' }}>
+                <div style={{ width: `${pacePct}%`, height: '100%', background: th.textMuted, borderRadius: 1, opacity: 0.5, transition: 'width 0.4s ease' }} />
+              </div>
+            )}
+          </div>
+        )
+      })}
+    </>
   )
 }
 

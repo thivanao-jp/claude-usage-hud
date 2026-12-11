@@ -48,7 +48,7 @@ Always-on-top floating window showing usage bars at a glance.
 - **EX** — Extra usage (monthly add-on credits, when enabled)
 - **Codex** — Current Codex rate-limit windows from the official Codex CLI (when enabled)
 - **Fuel / range** — Claude Code shows approximate `$/min` using model-specific pricing; Codex shows quota `%/min` and estimated time to its primary limit
-- **β** — Experimental provider bar (GitHub Copilot — when enabled)
+- **β** — Experimental provider bars (GitHub Copilot, Grok, Antigravity — when enabled)
 
 ### Detail View
 Expanded view with full usage cards, reset times, and a usage history chart.
@@ -67,11 +67,13 @@ OS notifications when any usage window exceeds a configurable threshold.
 Optional support for usage data from other AI services:
 
 - **OpenAI Codex** — Current rate-limit usage from the official Codex CLI App Server. Window names follow the limits returned for your plan (for example, 15m, 5h, or 7d). Requires the Codex CLI to be installed and logged in with ChatGPT.
-- **GitHub Copilot** — Monthly premium request usage, fetched via `gh auth token` (GitHub CLI must be installed and authenticated)
+- **GitHub Copilot** — Monthly AI credits, fetched with `gh auth token` (GitHub CLI must be installed and authenticated)
+- **Grok** — Weekly credit usage from the local Grok CLI sign-in (`~/.grok/auth.json`, or `$GROK_HOME/auth.json` when that path is absolute). A missing percentage (for example on the Free plan) stays unavailable instead of showing 0%
+- **Antigravity (`agy`)** — 5-hour and weekly quota from `agy` 1.1.11 or newer. The HUD checks for a saved login before invoking `agy`, and stops polling if an older CLI treats `/usage` as a model turn
 
-Enable each provider individually in **Settings → β Providers**. When data is unavailable, the card shows "Data unavailable" without affecting the rest of the app.
+Enable Copilot, Grok, and Antigravity individually under **Settings**. When data is unavailable, the card shows a status instead of a fake 0% and the rest of the app keeps working.
 
-> Codex uses its documented App Server API. GitHub Copilot remains an experimental integration that uses CLI-derived data.
+> Codex uses its documented App Server API. GitHub Copilot, Grok, and Antigravity remain experimental integrations. Grok and Antigravity usage parsing is adapted from [stablyai/orca](https://github.com/stablyai/orca) (MIT); see `NOTICE`.
 
 ### Multilingual
 English and Japanese, with automatic OS language detection.
@@ -125,7 +127,7 @@ English and Japanese, with automatic OS language detection.
 | **Floating Window** | Always on top, opacity |
 | **Alerts** | Notification threshold (%) per usage window |
 | **OpenAI Codex** | Enable official Codex usage tracking and configure its tray/alert windows |
-| **β Providers** | Enable GitHub Copilot usage tracking |
+| **β Providers** | Enable GitHub Copilot, Grok, and Antigravity usage tracking |
 
 ---
 

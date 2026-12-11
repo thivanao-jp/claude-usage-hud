@@ -30,6 +30,8 @@ export function buildLocalUsagePayload(input: LocalUsagePayloadInput): Record<st
       },
       codex: beta.codex ? { usage: beta.codex, pace: beta.codex.pace } : null,
       copilot: beta.copilot ? { usage: beta.copilot } : null,
+      grok: beta.grok ? { usage: beta.grok } : null,
+      antigravity: beta.agy ? { usage: beta.agy } : null,
     },
     claude_code_pace: claudePace,
     cc_pace: claudePace,

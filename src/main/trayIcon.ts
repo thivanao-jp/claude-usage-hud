@@ -5,7 +5,7 @@
 
 import { deflateSync } from 'zlib'
 import { nativeImage, NativeImage } from 'electron'
-import { UsageData, UsageEntry, CodexUsageData } from './claudeApi'
+import { UsageData, UsageEntry, BetaProvidersData } from './claudeApi'
 import { Settings } from './settings'
 import { WEEKLY_FIELD_DEFS } from './fieldDefs'
 
@@ -77,7 +77,7 @@ export function createBarIcon(
   usage: UsageData,
   settings: Settings,
   isStale: boolean,
-  codex: CodexUsageData | null = null,
+  beta: Pick<BetaProvidersData, 'codex' | 'grok' | 'agy' | 'copilot'> | null = null,
 ): NativeImage {
   type Bar = { pct: number; color: RGB }
   const bars: Bar[] = []
@@ -96,12 +96,20 @@ export function createBarIcon(
       addRgb(entry?.utilization, hexToRgb(field.color))
     }
   }
+  const codex = beta?.codex ?? null
   if (settings.codex?.enabled && settings.tray.showCodexPrimary && codex?.fiveHourUtilization != null) {
     addRgb(codex.fiveHourUtilization, [16, 163, 127])
   }
   if (settings.codex?.enabled && settings.tray.showCodexSecondary && (codex?.secondaryWindowMinutes != null || codex?.fiveHourUtilization == null) && codex) {
     addRgb(codex.utilization, [16, 163, 127])
   }
+  if (settings.betaProviders?.copilot?.enabled && beta?.copilot && !beta.copilot.unlimited) {
+    addRgb(beta.copilot.utilization, [110, 158, 232])
+  }
+  if (settings.betaProviders?.grok?.enabled && (settings.tray.showGrokWeekly ?? true)) addRgb(beta?.grok?.weekly?.utilization, [251, 191, 36])
+  if (settings.betaProviders?.grok?.enabled && (settings.tray.showGrokMonthly ?? true)) addRgb(beta?.grok?.monthly?.utilization, [251, 191, 36])
+  if (settings.betaProviders?.agy?.enabled && (settings.tray.showAgy5h ?? true)) addRgb(beta?.agy?.fiveHour?.utilization, [45, 212, 191])
+  if (settings.betaProviders?.agy?.enabled && (settings.tray.showAgyWeekly ?? true)) addRgb(beta?.agy?.weekly?.utilization, [45, 212, 191])
 
   if (bars.length === 0) return nativeImage.createEmpty()
 

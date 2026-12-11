@@ -11,6 +11,7 @@ function formatCodexWindow(minutes: number | null): string {
 import { calcPacePct } from '../paceUtil'
 import { WEEKLY_FIELD_DEFS } from '../fieldDefs'
 import { calcCreditGauge, creditGaugeMaxOf, formatCreditBalance, hasCodexCredits } from '../codexCredits'
+import { agyProviderBars, grokProviderBars } from '../../../shared/providerBars'
 
 interface Props {
   usage: UsageData | null
@@ -122,11 +123,40 @@ export function UltraCompactView({ usage, settings, beta, isStale, ccPace }: Pro
     const d = beta.copilot
     barDefs.push({
       key: 'copilot',
-      label: 'βCpl',
+      label: 'βCp',
       color: '#6e9ee8',
-      pct: Math.min(Math.round(d.utilization), 100),
-      resetAt: d.resetDate ?? null,
-      periodMs: 30 * DAY,
+      pct: d.unlimited ? 0 : Math.min(Math.round(d.utilization), 100),
+      resetAt: d.unlimited ? null : (d.resetDate ?? null),
+      periodMs: d.unlimited ? null : 30 * DAY,
+      valueText: d.unlimited ? '∞' : undefined,
+      fixedColor: d.unlimited === true,
+    })
+  }
+
+  for (const bar of [
+    ...grokProviderBars({
+      enabled: settings.betaProviders?.grok?.enabled ?? false,
+      showWeekly: settings.tray.showGrokWeekly ?? true,
+      showMonthly: settings.tray.showGrokMonthly ?? true,
+      usage: beta?.grok,
+      placeholders: false,
+    }),
+    ...agyProviderBars({
+      enabled: settings.betaProviders?.agy?.enabled ?? false,
+      show5h: settings.tray.showAgy5h ?? true,
+      showWeekly: settings.tray.showAgyWeekly ?? true,
+      usage: beta?.agy,
+      placeholders: false,
+    }),
+  ]) {
+    if (bar.utilization == null) continue
+    barDefs.push({
+      key: bar.key,
+      label: bar.ultraLabel,
+      color: bar.color,
+      pct: Math.min(Math.round(bar.utilization), 100),
+      resetAt: bar.resetDate,
+      periodMs: bar.periodMs,
     })
   }
 

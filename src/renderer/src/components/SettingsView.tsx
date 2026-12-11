@@ -53,6 +53,8 @@ export function SettingsView({ onSettingsChange }: Props) {
   const [appVersion, setAppVersion] = useState('')
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus>({ state: 'idle' })
   const [copilotStatus, setCopilotStatus] = useState<ProviderStatus>('unknown')
+  const [grokStatus, setGrokStatus] = useState<ProviderStatus>('unknown')
+  const [agyStatus, setAgyStatus] = useState<ProviderStatus>('unknown')
   const [codexAuth, setCodexAuth] = useState<CodexAuthState>({ status: 'unknown', phase: 'idle', error: null })
   const [pricingCatalog, setPricingCatalog] = useState<PricingCatalogSnapshot | null>(null)
   const [pricingRefreshing, setPricingRefreshing] = useState(false)
@@ -63,6 +65,8 @@ export function SettingsView({ onSettingsChange }: Props) {
     window.api.getUsage().then(r => setCurrentUsage(r.usage))
     window.api.getAppVersion().then(setAppVersion)
     window.api.getCopilotLoginStatus().then(setCopilotStatus)
+    window.api.getGrokLoginStatus().then(setGrokStatus)
+    window.api.getAgyLoginStatus().then(setAgyStatus)
     window.api.getCodexAuthState().then(setCodexAuth)
     window.api.getPricingCatalog().then(setPricingCatalog)
     const offLogin = window.api.onLoginStatusChanged(status => setLoginStatus(status))
@@ -211,6 +215,35 @@ export function SettingsView({ onSettingsChange }: Props) {
           </div>
           <div style={{ fontSize: 11, color: th.textFaint2, paddingLeft: 20 }}>{t('betaCopilotDesc')}</div>
         </div>
+
+        <div style={{ borderTop: `1px solid ${th.borderSection}`, marginTop: 12, paddingTop: 12 }}>
+          <div style={{ fontSize: 11, fontWeight: 600, color: th.textMuted, marginBottom: 6 }}>Grok <span style={{ color: '#e0a12b' }}>β</span></div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+            <CheckRow
+              label={t('betaGrokLabel')}
+              checked={s.betaProviders?.grok?.enabled ?? false}
+              onChange={v => upd(p => ({ ...p, betaProviders: { ...p.betaProviders, grok: { enabled: v } } }))}
+              th={th}
+            />
+            <StatusDot status={grokStatus} t={t} />
+          </div>
+          <div style={{ fontSize: 11, color: th.textFaint2, paddingLeft: 20 }}>{t('betaGrokDesc')}</div>
+        </div>
+
+        <div style={{ borderTop: `1px solid ${th.borderSection}`, marginTop: 12, paddingTop: 12 }}>
+          <div style={{ fontSize: 11, fontWeight: 600, color: th.textMuted, marginBottom: 6 }}>Antigravity <span style={{ color: '#e0a12b' }}>β</span></div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+            <CheckRow
+              label={t('betaAgyLabel')}
+              checked={s.betaProviders?.agy?.enabled ?? false}
+              onChange={v => upd(p => ({ ...p, betaProviders: { ...p.betaProviders, agy: { enabled: v } } }))}
+              th={th}
+            />
+            <StatusDot status={agyStatus} t={t} />
+          </div>
+          <div style={{ fontSize: 11, color: th.textFaint2, paddingLeft: 20 }}>{t('betaAgyDesc')}</div>
+        </div>
+        <div style={{ fontSize: 11, color: th.textFaint2, marginTop: 8 }}>{t('betaHint')}</div>
       </Section>
 
       {/* Appearance (Theme) */}
@@ -278,6 +311,16 @@ export function SettingsView({ onSettingsChange }: Props) {
           <CheckRow label={t('codexPrimary')} checked={s.tray.showCodexPrimary ?? true} onChange={v => upd(p => ({ ...p, tray: { ...p.tray, showCodexPrimary: v } }))} th={th} />
           <CheckRow label={t('codexSecondary')} checked={s.tray.showCodexSecondary ?? true} onChange={v => upd(p => ({ ...p, tray: { ...p.tray, showCodexSecondary: v } }))} th={th} />
           <CheckRow label={t('codexCredits')} checked={s.tray.showCodexCredits ?? true} onChange={v => upd(p => ({ ...p, tray: { ...p.tray, showCodexCredits: v } }))} th={th} />
+        </div>
+        <Label th={th}>Grok — {t('showInTray')}</Label>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <CheckRow label={t('grokWeekly')} checked={s.tray.showGrokWeekly ?? true} onChange={v => upd(p => ({ ...p, tray: { ...p.tray, showGrokWeekly: v } }))} th={th} />
+          <CheckRow label={t('grokMonthly')} checked={s.tray.showGrokMonthly ?? true} onChange={v => upd(p => ({ ...p, tray: { ...p.tray, showGrokMonthly: v } }))} th={th} />
+        </div>
+        <Label th={th}>Antigravity — {t('showInTray')}</Label>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <CheckRow label={t('agy5h')} checked={s.tray.showAgy5h ?? true} onChange={v => upd(p => ({ ...p, tray: { ...p.tray, showAgy5h: v } }))} th={th} />
+          <CheckRow label={t('agyWeekly')} checked={s.tray.showAgyWeekly ?? true} onChange={v => upd(p => ({ ...p, tray: { ...p.tray, showAgyWeekly: v } }))} th={th} />
         </div>
         <Label th={th}>{t('codexCreditGauge')}</Label>
         <input
@@ -391,6 +434,14 @@ export function SettingsView({ onSettingsChange }: Props) {
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
           <AlertThreshold label={`${t('codexPrimary')} ${t('alertsPct')}`} value={s.alerts['codex_primary']} onChange={v => upd(p => ({ ...p, alerts: { ...p.alerts, codex_primary: v } }))} inputStyle={inputStyle} th={th} />
           <AlertThreshold label={`${t('codexSecondary')} ${t('alertsPct')}`} value={s.alerts['codex_secondary']} onChange={v => upd(p => ({ ...p, alerts: { ...p.alerts, codex_secondary: v } }))} inputStyle={inputStyle} th={th} />
+        </div>
+        <Label th={th}>Grok / Antigravity / Copilot</Label>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+          <AlertThreshold label={`${t('grokWeekly')} ${t('alertsPct')}`} value={s.alerts['grok_weekly']} onChange={v => upd(p => ({ ...p, alerts: { ...p.alerts, grok_weekly: v } }))} inputStyle={inputStyle} th={th} />
+          <AlertThreshold label={`${t('grokMonthly')} ${t('alertsPct')}`} value={s.alerts['grok_monthly']} onChange={v => upd(p => ({ ...p, alerts: { ...p.alerts, grok_monthly: v } }))} inputStyle={inputStyle} th={th} />
+          <AlertThreshold label={`${t('agy5h')} ${t('alertsPct')}`} value={s.alerts['agy_5h']} onChange={v => upd(p => ({ ...p, alerts: { ...p.alerts, agy_5h: v } }))} inputStyle={inputStyle} th={th} />
+          <AlertThreshold label={`${t('agyWeekly')} ${t('alertsPct')}`} value={s.alerts['agy_weekly']} onChange={v => upd(p => ({ ...p, alerts: { ...p.alerts, agy_weekly: v } }))} inputStyle={inputStyle} th={th} />
+          <AlertThreshold label={`${t('betaCopilotLabel')} ${t('alertsPct')}`} value={s.alerts['copilot']} onChange={v => upd(p => ({ ...p, alerts: { ...p.alerts, copilot: v } }))} inputStyle={inputStyle} th={th} />
         </div>
         <div style={{ fontSize: 11, color: th.textFaint2, marginTop: 6 }}>{t('alertsHint')}</div>
       </Section>
