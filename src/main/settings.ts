@@ -23,6 +23,10 @@ export interface Settings {
     showCodexPrimary?: boolean
     showCodexSecondary?: boolean
     showCodexCredits?: boolean
+    showGrokWeekly?: boolean
+    showGrokMonthly?: boolean
+    showAgy5h?: boolean
+    showAgyWeekly?: boolean
     // deprecated (migration用、削除しない)
     show7d?: boolean
     showOauth?: boolean
@@ -53,6 +57,8 @@ export interface Settings {
   }
   betaProviders?: {
     copilot?: { enabled: boolean }
+    grok?: { enabled: boolean }
+    agy?: { enabled: boolean }
   }
   codex?: {
     enabled: boolean
@@ -101,6 +107,10 @@ const defaultSettings: Settings = {
     showCodexPrimary: true,
     showCodexSecondary: true,
     showCodexCredits: true,
+    showGrokWeekly: true,
+    showGrokMonthly: true,
+    showAgy5h: true,
+    showAgyWeekly: true,
   },
   window: {
     opacity: 90,
@@ -115,6 +125,11 @@ const defaultSettings: Settings = {
     excludeWeekends: true,
   },
   codex: { enabled: false, creditGaugeMax: DEFAULT_CREDIT_GAUGE_MAX },
+  betaProviders: {
+    copilot: { enabled: false },
+    grok: { enabled: false },
+    agy: { enabled: false },
+  },
 }
 
 function settingsPath(): string {
@@ -136,6 +151,11 @@ export function loadSettings(): Settings {
       alerts: { ...defaultSettings.alerts, ...(saved.alerts ?? {}) },
       pace:   { ...defaultSettings.pace,   ...(saved.pace   ?? {}) },
       codex:  { ...defaultSettings.codex,  ...(saved.codex  ?? {}) },
+      betaProviders: {
+        copilot: { enabled: false, ...(saved.betaProviders?.copilot ?? {}) },
+        grok: { enabled: false, ...(saved.betaProviders?.grok ?? {}) },
+        agy: { enabled: false, ...(saved.betaProviders?.agy ?? {}) },
+      },
     }
     // 旧フォーマットからの移行
     if (!saved.tray?.showFields) {

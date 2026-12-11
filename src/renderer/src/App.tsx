@@ -48,7 +48,7 @@ function HudApp() {
   const [mode, setMode] = useState<ViewMode>('compact')
   const [lastSuccessAt, setLastSuccessAt] = useState<Date | null>(null)
   const [isStale, setIsStale] = useState(false)
-  const [beta, setBeta] = useState<BetaProvidersData>({ copilot: null, codex: null })
+  const [beta, setBeta] = useState<BetaProvidersData>({ copilot: null, codex: null, grok: null, agy: null })
   const [ccPace, setCcPace] = useState<CcPaceData>({
     provider: 'claude', source: 'claude-code-jsonl', available: false,
     paceTokensInBlock: null, burnRatePerMin: null, burnRateCostPerMin: null,

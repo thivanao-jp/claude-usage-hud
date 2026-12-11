@@ -50,6 +50,8 @@ contextBridge.exposeInMainWorld('api', {
   // Beta providers
   getBetaData: () => ipcRenderer.invoke('get-beta-data'),
   getCopilotLoginStatus: () => ipcRenderer.invoke('get-copilot-login-status'),
+  getGrokLoginStatus: () => ipcRenderer.invoke('get-grok-login-status'),
+  getAgyLoginStatus: () => ipcRenderer.invoke('get-agy-login-status'),
   getCodexLoginStatus: () => ipcRenderer.invoke('get-codex-login-status'),
   getCodexAuthState: () => ipcRenderer.invoke('get-codex-auth-state'),
   onCodexAuthStateChanged: (cb: (state: unknown) => void) => {

@@ -18,6 +18,8 @@ describe('local usage API contract', () => {
     }
     const beta = {
       copilot: null,
+      grok: null,
+      agy: null,
       codex: { pace: codexPace },
     } as BetaProvidersData
 
@@ -35,5 +37,10 @@ describe('local usage API contract', () => {
     expect(payload.providers.claude.pace.provider).toBe('claude')
     expect(payload.providers.codex.pace.provider).toBe('codex')
     expect(payload.providers.codex.pace.source).toBe('codex-rate-limit-delta')
+    expect(payload.providers.grok).toBeNull()
+    expect(payload.providers.antigravity).toBeNull()
+    const serialized = JSON.stringify(payload)
+    expect(serialized).not.toContain('accessToken')
+    expect(serialized).not.toContain('super-secret-token')
   })
 })

@@ -1,3 +1,5 @@
+import type { AntigravityUsageData, GrokUsageData } from '../shared/usageProviders'
+
 const BASE = 'https://api.anthropic.com'
 const BETA_HEADER = 'oauth-2025-04-20'
 
@@ -87,7 +89,11 @@ export interface CopilotUsageData {
   utilization: number
   resetDate: string | null
   planType: string
+  /** True when the primary AI-credit quota is unlimited. */
+  unlimited?: boolean
 }
+
+export type { GrokUsageData, AntigravityUsageData } from '../shared/usageProviders'
 
 export interface CodexUsageData {
   used: number
@@ -111,4 +117,6 @@ export interface CodexUsageData {
 export interface BetaProvidersData {
   copilot: CopilotUsageData | null
   codex: CodexUsageData | null
+  grok: GrokUsageData | null
+  agy: AntigravityUsageData | null
 }

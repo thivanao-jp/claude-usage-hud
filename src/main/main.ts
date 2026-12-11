@@ -23,6 +23,10 @@ import { getTokenFromCredentials } from './credentials'
 import { ClaudeWebFetcher } from './claudeWebFetcher'
 import { GitHubCopilotFetcher } from './githubCopilotFetcher'
 import { CodexFetcher } from './codexFetcher'
+import { GrokFetcher } from './grokFetcher'
+import { AntigravityFetcher } from './agyFetcher'
+import { getWindowSize } from './windowLayout'
+import { BetaPublishGate, seedBetaResults } from './betaUpdate'
 import { createBarIcon } from './trayIcon'
 import { pollCcUsage, getCcPaceData, getBootstrapEstimate, CcPaceData, HistoryPoint, BOOTSTRAP_LOOKBACK_MS } from './ccPaceMeter'
 import { calculateCodexPace } from './codexPaceMeter'
@@ -81,12 +85,15 @@ let dragRestoreTimer: ReturnType<typeof setTimeout> | null = null
 
 const claudeWebFetcher = new ClaudeWebFetcher()
 const copilotFetcher = new GitHubCopilotFetcher()
+const grokFetcher = new GrokFetcher()
+const agyFetcher = new AntigravityFetcher()
 const codexFetcher = new CodexFetcher()
 
 let lastUsage: UsageData | null = null
 let lastProfile: ProfileData | null = null
 let lastSuccessAt: Date | null = null
-let lastBeta: BetaProvidersData = { copilot: null, codex: null }
+let lastBeta: BetaProvidersData = { copilot: null, codex: null, grok: null, agy: null }
+const betaPublishGate = new BetaPublishGate()
 let lastCcPace: CcPaceData = getCcPaceData(null, null)
 let ccPaceTimer: ReturnType<typeof setInterval> | null = null
 
@@ -157,78 +164,7 @@ function restoreLayout(s: Settings, signature: string): { restored: boolean; ult
   return { restored: true, ultraDisplay: layout.ultraDisplay }
 }
 
-// ---- Window Size ----
-
-const DETAIL_W = 360
-const DETAIL_H_BASE = 580
-const DETAIL_BETA_H = 88  // βカード1枚あたりの追加高さ
-const COMPACT_W = 320
-const COMPACT_BAR_H = 38   // 1本のバーの高さ（ペースライン含む、bar=28+margin=4+pace=4+gap=2）
-const COMPACT_BTN_H = 28   // ボタン行の高さ
-const COMPACT_PAD = 8      // 上下パディング合計
-const COMPACT_CCPACE_H = 14 // cc-pace-meter 行の追加高さ（5hバーの下）
-const ULTRA_W = 160
-const ULTRA_BAR_H = 18     // 16px bar + 2px margin
-const ULTRA_HANDLE_H = 4
-const ULTRA_PAD = 4        // bottom padding
-
-function getCompactHeight(settings: Settings, ccPace?: CcPaceData | null, beta?: BetaProvidersData | null): number {
-  const showFields = settings.tray.showFields ?? {}
-  const bp = settings.betaProviders ?? {}
-  const count = [
-    settings.tray.show5h,
-    ...WEEKLY_FIELD_DEFS.map(f => showFields[f.key] ?? false),
-    settings.tray.showExtra,
-    bp.copilot?.enabled ?? false,
-    settings.codex?.enabled && (settings.tray.showCodexPrimary ?? true),
-    settings.codex?.enabled && (settings.tray.showCodexSecondary ?? true),
-    // 残高行はクレジットを持つアカウントでのみ出るので、データ確認後にだけ数える
-    settings.codex?.enabled && (settings.tray.showCodexCredits ?? true) && (beta?.codex?.hasCredits ?? false),
-  ].filter(Boolean).length || 1
-  const ccPaceExtra = (settings.tray.show5h && ccPace?.available && ccPace.burnRateCostPerMin != null) ? COMPACT_CCPACE_H : 0
-  const codexPaceExtra = (settings.codex?.enabled && (settings.tray.showCodexPrimary ?? true)
-    && beta?.codex?.pace?.available && beta.codex.pace.burnRatePercentPerMin != null) ? COMPACT_CCPACE_H : 0
-  return COMPACT_BTN_H + COMPACT_BAR_H * count + COMPACT_PAD + ccPaceExtra + codexPaceExtra
-}
-
-function getDetailHeight(settings: Settings, beta?: BetaProvidersData | null): number {
-  const bp = settings.betaProviders ?? {}
-  // 残高カードはクレジットを持つアカウントでのみ出る（詳細表示はトレイのトグルに従わない）
-  const codexCredits = settings.codex?.enabled && beta?.codex?.hasCredits ? 1 : 0
-  const betaCount = (bp.copilot?.enabled ? 1 : 0) + (settings.codex?.enabled ? 2 : 0) + codexCredits
-  const codexPaceExtra = beta?.codex?.pace?.available ? 18 : 0
-  const resetCreditsExtra = (beta?.codex?.rateLimitResetCreditsAvailable ?? 0) > 0 ? 14 : 0
-  return DETAIL_H_BASE + betaCount * DETAIL_BETA_H + codexPaceExtra + resetCreditsExtra
-}
-
-function getUltraHeight(settings: Settings, usage?: UsageData | null, beta?: BetaProvidersData | null): number {
-  const showFields = settings.tray.showFields ?? {}
-  const bp = settings.betaProviders ?? {}
-  const usageRecord = usage as Record<string, UsageEntry | null> | null | undefined
-  let count = 0
-  if (settings.tray.show5h) count++
-  for (const f of WEEKLY_FIELD_DEFS) {
-    // count only if enabled AND (data not yet loaded OR data present)
-    if ((showFields[f.key] ?? false) && (!usageRecord || usageRecord[f.key] != null)) count++
-  }
-  if (settings.tray.showExtra && (!usage || usage.extra_usage != null)) count++
-  if (bp.copilot?.enabled && (!beta || beta.copilot != null)) count++
-  if (settings.codex?.enabled) {
-    // 5h bar: only when data confirms it exists
-    if ((settings.tray.showCodexPrimary ?? true) && (!beta || !beta.codex || beta.codex.fiveHourUtilization != null)) count++
-    if (settings.tray.showCodexSecondary ?? true) count++
-    // 残高行はクレジットを持つアカウントでのみ出るので、データ確認後にだけ数える
-    if ((settings.tray.showCodexCredits ?? true) && beta?.codex?.hasCredits) count++
-  }
-  count = Math.max(count, 1)
-  return ULTRA_HANDLE_H + count * ULTRA_BAR_H - 2 + ULTRA_PAD
-}
-
-function getWindowSize(mode: ViewMode, settings: Settings, usage?: UsageData | null, beta?: BetaProvidersData | null, ccPace?: CcPaceData | null): { w: number; h: number } {
-  if (mode === 'ultra')   return { w: ULTRA_W, h: getUltraHeight(settings, usage, beta) }
-  if (mode === 'compact') return { w: COMPACT_W, h: getCompactHeight(settings, ccPace, beta) }
-  return { w: DETAIL_W, h: getDetailHeight(settings, beta) }
-}
+// Window sizes live in windowLayout.ts so compact/detail/ultra grow with provider bars.
 
 function getUltraSnapPosition(pos: UltraPosition, w: number, existingWin?: BrowserWindow | null, preferWorkArea?: Electron.Rectangle): { x: number; y: number } {
   let bounds: Electron.Rectangle
@@ -285,7 +221,7 @@ function createHudWindow(): BrowserWindow {
   if (restored.restored) saveSettings(settings)
   log('createHudWindow: displays', describeDisplays(displays), 'layout', restored.restored ? 'restored' : 'none', 'mode', settings.viewMode)
   const mode = settings.viewMode
-  const { w, h } = getWindowSize(mode, settings)
+  const { w, h } = clampHudSize(getWindowSize(mode, settings, lastUsage, lastBeta, lastCcPace))
 
   let pos: { x: number; y: number }
   if (mode === 'ultra') {
@@ -387,7 +323,7 @@ function switchViewMode(mode: ViewMode): void {
 
   if (!hudWindow || hudWindow.isDestroyed()) return
 
-  const { w, h } = getWindowSize(mode, s, lastUsage, lastBeta, lastCcPace)
+  const { w, h } = clampHudSize(getWindowSize(mode, s, lastUsage, lastBeta, lastCcPace))
   hudWindow.setSize(w, h)
 
   let pos: { x: number; y: number }
@@ -419,7 +355,7 @@ function applyDisplayLayout(reason: string): void {
   const before = hudWindow.getBounds()
   if (restored.restored) saveSettings(s)
 
-  const { w, h } = getWindowSize(s.viewMode, s, lastUsage, lastBeta, lastCcPace)
+  const { w, h } = clampHudSize(getWindowSize(s.viewMode, s, lastUsage, lastBeta, lastCcPace))
   hudWindow.setSize(w, h)
   let pos: { x: number; y: number }
   if (s.viewMode === 'ultra') {
@@ -500,7 +436,7 @@ function buildContextMenu(): Menu {
 
   items.push({ type: 'separator' })
   items.push({ label: 'Settings',         click: () => openSettingsWindow() })
-  items.push({ label: 'Refresh Now',      click: () => doUpdate() })
+  items.push({ label: 'Refresh Now',      click: () => { void doUpdate(); void doUpdateBeta() } })
   items.push({ label: 'Check for Updates', click: () => { autoUpdater.checkForUpdates().catch(e => log('manual update check error:', e)) } })
 
   if (updateDownloaded) {
@@ -536,7 +472,7 @@ function updateTray(usage: UsageData, settings: Settings, isStale: boolean): voi
   // Windows: バーチャートアイコンを動的生成
   // macOS:  setTitle() でメニューバーにテキスト表示（setImage は機能しない）
   if (process.platform === 'win32') {
-    const icon = createBarIcon(usage, settings, isStale, codex)
+    const icon = createBarIcon(usage, settings, isStale, lastBeta)
     if (!icon.isEmpty()) tray.setImage(icon)
     // ツールチップに数値を表示
     const parts: string[] = []
@@ -551,6 +487,7 @@ function updateTray(usage: UsageData, settings: Settings, isStale: boolean): voi
       parts.push(`Codex ${formatCodexWindow(codex.primaryWindowMinutes)}: ${Math.round(codex.fiveHourUtilization)}%`)
     if (settings.codex?.enabled && settings.tray.showCodexSecondary && (codex?.secondaryWindowMinutes != null || codex?.fiveHourUtilization == null) && codex)
       parts.push(`Codex ${formatCodexWindow(codex.secondaryWindowMinutes)}: ${Math.round(codex.utilization)}%`)
+    pushProviderTips(parts, settings, false)
     const tip = parts.length > 0
       ? `Claude Usage HUD${isStale ? ' ⚠' : ''}\n${parts.join('\n')}`
       : 'Claude Usage HUD'
@@ -569,12 +506,43 @@ function updateTray(usage: UsageData, settings: Settings, isStale: boolean): voi
       parts.push(`Cdx${formatCodexWindow(codex.primaryWindowMinutes)}:${Math.round(codex.fiveHourUtilization)}%`)
     if (settings.codex?.enabled && settings.tray.showCodexSecondary && (codex?.secondaryWindowMinutes != null || codex?.fiveHourUtilization == null) && codex)
       parts.push(`Cdx${formatCodexWindow(codex.secondaryWindowMinutes)}:${Math.round(codex.utilization)}%`)
+    pushProviderTips(parts, settings, true)
     const tip = parts.length > 0
       ? `Claude Usage HUD${isStale ? ' ⚠' : ''}\n${parts.join('\n')}`
       : 'Claude Usage HUD'
     tray.setTitle('')
     tray.setToolTip(tip)
   }
+}
+
+function pushProviderTips(parts: string[], settings: Settings, compact: boolean): void {
+  const grok = lastBeta.grok
+  const agy = lastBeta.agy
+  if (settings.betaProviders?.grok?.enabled && (settings.tray.showGrokWeekly ?? true) && grok?.weekly) {
+    parts.push(compact ? `GrokW:${Math.round(grok.weekly.utilization)}%` : `Grok weekly: ${Math.round(grok.weekly.utilization)}%`)
+  }
+  if (settings.betaProviders?.grok?.enabled && (settings.tray.showGrokMonthly ?? true) && grok?.monthly) {
+    parts.push(compact ? `GrokM:${Math.round(grok.monthly.utilization)}%` : `Grok monthly: ${Math.round(grok.monthly.utilization)}%`)
+  }
+  if (settings.betaProviders?.agy?.enabled && (settings.tray.showAgy5h ?? true) && agy?.fiveHour) {
+    parts.push(compact ? `Agy5h:${Math.round(agy.fiveHour.utilization)}%` : `Antigravity 5h: ${Math.round(agy.fiveHour.utilization)}%`)
+  }
+  if (settings.betaProviders?.agy?.enabled && (settings.tray.showAgyWeekly ?? true) && agy?.weekly) {
+    parts.push(compact ? `Agy7d:${Math.round(agy.weekly.utilization)}%` : `Antigravity weekly: ${Math.round(agy.weekly.utilization)}%`)
+  }
+  if (settings.betaProviders?.copilot?.enabled && lastBeta.copilot && !lastBeta.copilot.unlimited) {
+    const pct = Math.round(lastBeta.copilot.utilization)
+    parts.push(compact ? `Cpl:${pct}%` : `Copilot: ${pct}%`)
+  }
+}
+
+/** Keep the HUD on the current display when many provider bars are enabled. */
+function clampHudSize(size: { w: number; h: number }): { w: number; h: number } {
+  const anchor = hudWindow && !hudWindow.isDestroyed()
+    ? { x: hudWindow.getPosition()[0], y: hudWindow.getPosition()[1] }
+    : undefined
+  const area = anchor ? screen.getDisplayNearestPoint(anchor).workArea : getActiveDisplayBounds()
+  return { w: size.w, h: Math.min(size.h, Math.max(120, area.height - 8)) }
 }
 
 // ---- Settings Window ----
@@ -617,16 +585,13 @@ function openSettingsWindow(): void {
 
 function sendToHud(isStale: boolean): void {
   if (!hudWindow || hudWindow.isDestroyed()) return
-  // Re-snap ultra window after each data update so height reflects actual bar count
+  // Resize after each update so newly reported provider bars are not clipped.
   const s = loadSettings()
+  const { w, h } = clampHudSize(getWindowSize(s.viewMode, s, lastUsage, lastBeta, lastCcPace))
+  hudWindow.setSize(w, h)
   if (s.viewMode === 'ultra') {
-    const { w, h } = getWindowSize('ultra', s, lastUsage, lastBeta)
-    hudWindow.setSize(w, h)
     const { x, y } = getUltraSnapPosition(s.window.ultraPosition ?? 'top-right', w, hudWindow)
     hudWindow.setPosition(x, y)
-  } else if (s.viewMode === 'compact') {
-    const { w, h } = getWindowSize('compact', s, lastUsage, lastBeta, lastCcPace)
-    hudWindow.setSize(w, h)
   }
   hudWindow.webContents.send('usage-update', {
     usage: lastUsage,
@@ -727,56 +692,105 @@ async function doUpdate(): Promise<void> {
 
 async function doUpdateBeta(): Promise<void> {
   if (SCREENSHOT_MODE) return
+  const generation = betaPublishGate.begin()
   const settings = loadSettings()
   const bp = settings.betaProviders ?? {}
-  const results: BetaProvidersData = { copilot: null, codex: null }
-
-  if (bp.copilot?.enabled) {
-    try {
-      results.copilot = await copilotFetcher.fetchData()
-      log('doUpdateBeta: copilot=', results.copilot)
-    } catch (e) {
-      log('doUpdateBeta: copilot error:', e)
-    }
+  // Keep the previous Antigravity reading until its slower CLI poll returns.
+  // Publishing a blank snapshot here removed agy7d for a few seconds every cycle.
+  const results = seedBetaResults(lastBeta, {
+    copilot: bp.copilot?.enabled ?? false,
+    codex: settings.codex?.enabled ?? false,
+    grok: bp.grok?.enabled ?? false,
+    agy: bp.agy?.enabled ?? false,
+  })
+  const publish = (): void => {
+    if (!betaPublishGate.isCurrent(generation)) return
+    lastBeta = { ...results }
+    const current = loadSettings()
+    if (lastUsage) updateTray(lastUsage, current, false)
+    sendToHud(lastUsage == null)
   }
 
-  if (settings.codex?.enabled) {
-    try {
-      const codex = await codexFetcher.fetchData()
-      if (codex) {
-        const observedAt = Date.now()
-        saveCodexUsageHistory(codex, observedAt)
-        const history = getCodexPaceHistory(observedAt - 60 * 60 * 1000)
-        codex.pace = calculateCodexPace(
-          codex.fiveHourUtilization,
-          codex.fiveHourResetDate,
-          history,
-          observedAt
-        )
+  await Promise.all([
+    (async () => {
+      if (!bp.copilot?.enabled) return
+      try {
+        results.copilot = await copilotFetcher.fetchData()
+        log('doUpdateBeta: copilot=', results.copilot)
+      } catch (e) {
+        log('doUpdateBeta: copilot error:', e)
       }
-      results.codex = codex
-      log('doUpdateBeta: codex=', results.codex)
-    } catch (e) {
-      log('doUpdateBeta: codex error:', e)
-    }
-  }
+      publish()
+    })(),
+    (async () => {
+      if (!settings.codex?.enabled) return
+      try {
+        const codex = await codexFetcher.fetchData()
+        if (codex) {
+          const observedAt = Date.now()
+          saveCodexUsageHistory(codex, observedAt)
+          const history = getCodexPaceHistory(observedAt - 60 * 60 * 1000)
+          codex.pace = calculateCodexPace(
+            codex.fiveHourUtilization,
+            codex.fiveHourResetDate,
+            history,
+            observedAt
+          )
+        }
+        results.codex = codex
+        log('doUpdateBeta: codex=', results.codex)
+      } catch (e) {
+        log('doUpdateBeta: codex error:', e)
+      }
+      publish()
+    })(),
+    (async () => {
+      if (!bp.grok?.enabled) return
+      try {
+        results.grok = await grokFetcher.fetchData()
+        log('doUpdateBeta: grok=', results.grok?.status)
+      } catch (e) {
+        log('doUpdateBeta: grok error:', e)
+      }
+      publish()
+    })(),
+    (async () => {
+      if (!bp.agy?.enabled) return
+      try {
+        results.agy = await agyFetcher.fetchData()
+        log('doUpdateBeta: agy=', results.agy?.status)
+      } catch (e) {
+        log('doUpdateBeta: agy error:', e)
+      }
+      publish()
+    })(),
+  ])
 
-  lastBeta = results
-  if (lastUsage) updateTray(lastUsage, settings, false)
-  checkCodexAlerts(results.codex, settings)
-  sendToHud(lastUsage == null)
+  if (!betaPublishGate.isCurrent(generation)) return
+  publish()
+  checkBetaAlerts(results, settings)
 }
 
-function checkCodexAlerts(codex: BetaProvidersData['codex'], settings: Settings): void {
-  if (!codex) return
-  const primaryThreshold = settings.alerts['codex_primary']
-  if (primaryThreshold && codex.fiveHourUtilization != null && codex.fiveHourUtilization >= primaryThreshold) {
-    new Notification({ title: 'Claude Usage HUD', body: `Codex ${formatCodexWindow(codex.primaryWindowMinutes)} usage is at ${Math.round(codex.fiveHourUtilization)}% (threshold: ${primaryThreshold}%)` }).show()
+function notifyUsage(label: string, utilization: number, threshold: number | undefined): void {
+  if (threshold == null || utilization < threshold) return
+  new Notification({ title: 'Claude Usage HUD', body: `${label} usage is at ${Math.round(utilization)}% (threshold: ${threshold}%)` }).show()
+}
+
+function checkBetaAlerts(beta: BetaProvidersData, settings: Settings): void {
+  const codex = beta.codex
+  if (codex) {
+    if (codex.fiveHourUtilization != null) {
+      notifyUsage(`Codex ${formatCodexWindow(codex.primaryWindowMinutes)}`, codex.fiveHourUtilization, settings.alerts['codex_primary'])
+    }
+    if (codex.secondaryWindowMinutes != null || codex.fiveHourUtilization == null) {
+      notifyUsage(`Codex ${formatCodexWindow(codex.secondaryWindowMinutes)}`, codex.utilization, settings.alerts['codex_secondary'])
+    }
   }
-  const secondaryThreshold = settings.alerts['codex_secondary']
-  if (secondaryThreshold && (codex.secondaryWindowMinutes != null || codex.fiveHourUtilization == null) && codex.utilization >= secondaryThreshold) {
-    new Notification({ title: 'Claude Usage HUD', body: `Codex ${formatCodexWindow(codex.secondaryWindowMinutes)} usage is at ${Math.round(codex.utilization)}% (threshold: ${secondaryThreshold}%)` }).show()
-  }
+  if (beta.grok?.weekly) notifyUsage('Grok weekly', beta.grok.weekly.utilization, settings.alerts['grok_weekly'])
+  if (beta.grok?.monthly) notifyUsage('Grok monthly', beta.grok.monthly.utilization, settings.alerts['grok_monthly'])
+  if (beta.agy?.fiveHour) notifyUsage('Antigravity 5h', beta.agy.fiveHour.utilization, settings.alerts['agy_5h'])
+  if (beta.agy?.weekly) notifyUsage('Antigravity weekly', beta.agy.weekly.utilization, settings.alerts['agy_weekly'])
+  if (beta.copilot && !beta.copilot.unlimited) notifyUsage('GitHub Copilot', beta.copilot.utilization, settings.alerts['copilot'])
 }
 
 function formatCodexWindow(minutes: number | null): string {
@@ -871,7 +885,7 @@ ipcMain.handle('save-settings', (_e, settings: Settings) => {
     const s = loadSettings()
     hudWindow.setAlwaysOnTop(s.window.alwaysOnTop)
     hudWindow.setOpacity(s.window.opacity / 100)
-    const { w, h } = getWindowSize(s.viewMode, s, lastUsage, lastBeta, lastCcPace)
+    const { w, h } = clampHudSize(getWindowSize(s.viewMode, s, lastUsage, lastBeta, lastCcPace))
     hudWindow.setSize(w, h)
     if (s.viewMode === 'ultra') {
       const { x, y } = getUltraSnapPosition(s.window.ultraPosition ?? 'top-right', w, hudWindow)
@@ -882,7 +896,7 @@ ipcMain.handle('save-settings', (_e, settings: Settings) => {
   }
 })
 ipcMain.handle('set-view-mode', (_e, mode: ViewMode) => switchViewMode(mode))
-ipcMain.handle('refresh', () => doUpdate())
+ipcMain.handle('refresh', () => { void doUpdate(); void doUpdateBeta() })
 ipcMain.handle('open-settings', () => openSettingsWindow())
 ipcMain.handle('close-hud', () => hudWindow?.hide())
 ipcMain.handle('auto-detect-token', () => getTokenFromCredentials())
@@ -910,6 +924,8 @@ ipcMain.on('set-window-opacity', (event, opacity: number) => {
 ipcMain.handle('get-beta-data', () => lastBeta)
 ipcMain.handle('get-cc-pace-data', () => lastCcPace)
 ipcMain.handle('get-copilot-login-status', () => copilotFetcher.getLoginStatus())
+ipcMain.handle('get-grok-login-status', () => grokFetcher.getLoginStatus())
+ipcMain.handle('get-agy-login-status', () => agyFetcher.getLoginStatus())
 ipcMain.handle('get-codex-login-status', () => codexFetcher.getLoginStatus())
 ipcMain.handle('get-codex-auth-state', () => codexFetcher.getAuthState())
 ipcMain.handle('show-copilot-login-window', () => copilotFetcher.showLoginWindow())
@@ -1131,6 +1147,8 @@ function buildScreenshotProfile(): ProfileData {
 function buildScreenshotBeta(): BetaProvidersData {
   return {
     copilot: { used: 220, limit: 500, utilization: 44, resetDate: isoInHours(12 * 24), planType: 'business' },
+    grok: null,
+    agy: null,
     codex: {
       used: 52, limit: 100, utilization: 52, resetDate: isoInHours(2 * 24), unit: '7d',
       fiveHourUtilization: 35, fiveHourResetDate: isoInHours(2.1),
@@ -1329,6 +1347,8 @@ if (!gotTheLock) {
 
     claudeWebFetcher.setLogCallback(log)
     copilotFetcher.setLogCallback(log)
+    grokFetcher.setLogCallback(log)
+    agyFetcher.setLogCallback(log)
     codexFetcher.setLogCallback(log)
     copilotFetcher.setStatusChangeCallback((status) => {
       log('copilot login status changed:', status)

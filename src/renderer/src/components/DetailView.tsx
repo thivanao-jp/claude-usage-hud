@@ -6,6 +6,8 @@ import { useT } from '../LangContext'
 import { useTheme } from '../ThemeContext'
 import { WEEKLY_FIELD_DEFS } from '../fieldDefs'
 import { calcCreditGauge, creditGaugeMaxOf, formatCreditBalance, hasCodexCredits } from '../codexCredits'
+import { agyProviderBars, grokProviderBars } from '../../../shared/providerBars'
+import type { TranslationKey } from '../i18n'
 import { useLang } from '../LangContext'
 
 const HOUR = 60 * 60 * 1000
@@ -58,7 +60,7 @@ export function DetailView({ usage, profile, settings, lastSuccessAt, isStale, c
   const lang = useLang()
   const [showChart, setShowChart] = useState(false)
   const [chartDays, setChartDays] = useState(7)
-  const [beta, setBeta] = useState<BetaProvidersData>({ copilot: null, codex: null })
+  const [beta, setBeta] = useState<BetaProvidersData>({ copilot: null, codex: null, grok: null, agy: null })
 
   useEffect(() => {
     window.api.getBetaData().then(setBeta).catch(() => {})
@@ -79,7 +81,8 @@ export function DetailView({ usage, profile, settings, lastSuccessAt, isStale, c
       background: th.bg,
       borderRadius: 12,
       border: `1px solid ${th.border}`,
-      overflow: 'hidden',
+      overflowX: 'hidden',
+      overflowY: 'auto',
       minWidth: 320,
       userSelect: 'none',
     }}>
@@ -184,19 +187,50 @@ export function DetailView({ usage, profile, settings, lastSuccessAt, isStale, c
       )}
 
       {/* Beta Provider Cards */}
-      {settings.betaProviders?.copilot?.enabled && (
+      {(settings.betaProviders?.copilot?.enabled || settings.betaProviders?.grok?.enabled || settings.betaProviders?.agy?.enabled) && (
         <div style={{ padding: '0 10px 4px' }}>
           <div style={{ fontSize: 10, color: th.textMuted, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 4, paddingLeft: 2 }}>
-            Provider integrations
+            {t('sectionBeta')}
           </div>
           {settings.betaProviders?.copilot?.enabled && (
             <BetaUsageCard
               label="GitHub Copilot"
               data={beta.copilot}
               color="#6e9ee8"
-              unit="requests"
+              unit="credits"
             />
           )}
+          {[
+            ...grokProviderBars({
+              enabled: settings.betaProviders?.grok?.enabled ?? false,
+              showWeekly: settings.tray.showGrokWeekly ?? true,
+              showMonthly: settings.tray.showGrokMonthly ?? true,
+              usage: beta.grok,
+              placeholders: true,
+            }),
+            ...agyProviderBars({
+              enabled: settings.betaProviders?.agy?.enabled ?? false,
+              show5h: settings.tray.showAgy5h ?? true,
+              showWeekly: settings.tray.showAgyWeekly ?? true,
+              usage: beta.agy,
+              placeholders: true,
+            }),
+          ].map(bar => (
+            <BetaUsageCard
+              key={bar.key}
+              label={bar.detailLabel}
+              data={bar.utilization == null ? null : {
+                used: Math.round(bar.utilization),
+                limit: 100,
+                utilization: bar.utilization,
+                resetDate: bar.resetDate,
+                planType: '',
+              }}
+              color={bar.color}
+              unit="%"
+              emptyText={bar.messageKey ? t(bar.messageKey as TranslationKey, bar.messageArg ?? '') : undefined}
+            />
+          ))}
         </div>
       )}
 
@@ -341,18 +375,20 @@ function CodexCreditsCard({ codex, gaugeMax }: { codex: CodexUsageData; gaugeMax
   )
 }
 
-function BetaUsageCard({ label, data, color, unit, experimental = true, pace }: { label: string; data: CopilotUsageData | CodexUsageData | null; color: string; unit: string; experimental?: boolean; pace?: CodexPaceData | null }) {
+function BetaUsageCard({ label, data, color, unit, experimental = true, pace, emptyText }: { label: string; data: CopilotUsageData | CodexUsageData | null; color: string; unit: string; experimental?: boolean; pace?: CodexPaceData | null; emptyText?: string }) {
   const t = useT()
   const th = useTheme()
 
-  if (!data) {
+  if (!data || ('unlimited' in data && data.unlimited)) {
     return (
       <div style={{ background: th.bgCardExtra, border: `1px solid ${th.borderCardExtra}`, borderRadius: 8, padding: '7px 10px', marginBottom: 6 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <span style={{ fontSize: 12, fontWeight: 600, color: th.textSub }}>{label}</span>
           {experimental && <span style={{ fontSize: 10, color: '#e0a12b', background: '#e0a12b18', border: '1px solid #e0a12b33', borderRadius: 4, padding: '1px 6px' }}>β</span>}
         </div>
-        <div style={{ fontSize: 11, color: th.textFaint, marginTop: 4 }}>{t('betaDataUnavailable')}</div>
+        <div style={{ fontSize: 11, color: th.textFaint, marginTop: 4 }}>
+          {data && 'unlimited' in data && data.unlimited ? t('copilotUnlimited') : (emptyText ?? t('betaDataUnavailable'))}
+        </div>
       </div>
     )
   }

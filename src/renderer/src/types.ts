@@ -1,3 +1,5 @@
+import type { AntigravityUsageData, GrokUsageData } from '../../shared/usageProviders'
+
 export interface UsageEntry {
   utilization: number
   resets_at: string | null
@@ -61,6 +63,10 @@ export interface Settings {
     showCodexPrimary?: boolean
     showCodexSecondary?: boolean
     showCodexCredits?: boolean
+    showGrokWeekly?: boolean
+    showGrokMonthly?: boolean
+    showAgy5h?: boolean
+    showAgyWeekly?: boolean
     // deprecated (migration用、削除しない)
     show7d?: boolean
     showOauth?: boolean
@@ -89,6 +95,8 @@ export interface Settings {
   }
   betaProviders?: {
     copilot?: { enabled: boolean }
+    grok?: { enabled: boolean }
+    agy?: { enabled: boolean }
   }
   codex?: {
     enabled: boolean
@@ -108,7 +116,10 @@ export interface CopilotUsageData {
   utilization: number
   resetDate: string | null
   planType: string
+  unlimited?: boolean
 }
+
+export type { GrokUsageData, AntigravityUsageData } from '../../shared/usageProviders'
 
 export interface CodexUsageData {
   used: number
@@ -143,6 +154,8 @@ export interface CodexPaceData {
 export interface BetaProvidersData {
   copilot: CopilotUsageData | null
   codex: CodexUsageData | null
+  grok: GrokUsageData | null
+  agy: AntigravityUsageData | null
 }
 
 // ---- cc-pace-meter (ローカルJSONLベースのバーンレート) ----
@@ -257,6 +270,8 @@ declare global {
       // Beta providers
       getBetaData: () => Promise<BetaProvidersData>
       getCopilotLoginStatus: () => Promise<'logged-in' | 'logged-out' | 'unknown'>
+      getGrokLoginStatus: () => Promise<'logged-in' | 'logged-out' | 'unknown'>
+      getAgyLoginStatus: () => Promise<'logged-in' | 'logged-out' | 'unknown'>
       getCodexLoginStatus: () => Promise<'logged-in' | 'logged-out' | 'unknown'>
       showCopilotLoginWindow: () => Promise<void>
       hideCopilotLoginWindow: () => Promise<void>
