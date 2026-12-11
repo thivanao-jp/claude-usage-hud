@@ -174,6 +174,20 @@ describe('GrokFetcher', () => {
     expect(fetcher.getLoginStatus()).toBe('logged-in')
   })
 
+  it('does not write the access token or CLI stderr into logs', async () => {
+    const lines: string[] = []
+    const fetcher = new GrokFetcher({
+      now: () => NOW,
+      readAuthFile: async () => JSON.stringify({
+        'cursor::session': { key: 'super-secret-token', expires_at: FRESH },
+      }),
+      runUsageCli: async () => { throw new Error('auth failed super-secret-token') },
+    })
+    fetcher.setLogCallback((...args) => lines.push(args.map(arg => String(arg)).join(' ')))
+    await fetcher.fetchData()
+    expect(lines.join('\n')).not.toContain('super-secret-token')
+  })
+
   it('turns HTTP 401 into an expired sign-in', async () => {
     const fetcher = new GrokFetcher({
       now: () => NOW,

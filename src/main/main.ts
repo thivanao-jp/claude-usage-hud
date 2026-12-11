@@ -706,7 +706,8 @@ async function doUpdateBeta(): Promise<void> {
   const publish = (): void => {
     if (!betaPublishGate.isCurrent(generation)) return
     lastBeta = { ...results }
-    if (lastUsage) updateTray(lastUsage, settings, false)
+    const current = loadSettings()
+    if (lastUsage) updateTray(lastUsage, current, false)
     sendToHud(lastUsage == null)
   }
 
@@ -766,7 +767,7 @@ async function doUpdateBeta(): Promise<void> {
   ])
 
   if (!betaPublishGate.isCurrent(generation)) return
-  lastBeta = { ...results }
+  publish()
   checkBetaAlerts(results, settings)
 }
 

@@ -84,8 +84,9 @@ export class GrokFetcher {
     let run: CliRun
     try {
       run = await (this.deps.runUsageCli ?? defaultGrokUsageCli)()
-    } catch (err) {
-      this.log('grok: usage cli failed', err instanceof Error ? err.message : err)
+    } catch {
+      // Do not log the Error message: Node includes CLI stderr, which must not reach the log file.
+      this.log('grok: usage cli failed')
       return null
     }
     if (run === 'missing') return null
@@ -139,8 +140,8 @@ export class GrokFetcher {
       if (!config) return { kind: 'ok', weekly: null, monthly: null, planType: null }
       const mapped = mapGrokBillingWindows(config)
       return { kind: 'ok', ...mapped }
-    } catch (err) {
-      this.log('grok: billing request failed', err instanceof Error ? err.message : err)
+    } catch {
+      this.log('grok: billing request failed')
       return { kind: 'error' }
     }
   }

@@ -67,11 +67,11 @@ OS notifications when any usage window exceeds a configurable threshold.
 Optional support for usage data from other AI services:
 
 - **OpenAI Codex** — Current rate-limit usage from the official Codex CLI App Server. Window names follow the limits returned for your plan (for example, 15m, 5h, or 7d). Requires the Codex CLI to be installed and logged in with ChatGPT.
-- **GitHub Copilot** — Monthly AI credits, fetched with `gh auth token` (GitHub CLI must be installed and authenticated)
-- **Grok** — Weekly credit usage from the local Grok CLI sign-in (`~/.grok/auth.json`, or `$GROK_HOME/auth.json` when that path is absolute). A missing percentage (for example on the Free plan) stays unavailable instead of showing 0%
-- **Antigravity (`agy`)** — 5-hour and weekly quota from `agy` 1.1.11 or newer. The HUD checks for a saved login before invoking `agy`, and stops polling if an older CLI treats `/usage` as a model turn
+- **GitHub Copilot** — Monthly AI credits from `quota_snapshots.premium_interactions`, using `gh auth token`. Packaged apps resolve `gh` from Homebrew (macOS) or PATH / Program Files (Windows). A plan with no premium quota, such as `free_limited_copilot`, falls back to chat or completions instead of showing 100% used. An unlimited premium quota stays unlimited.
+- **Grok** — Weekly credits after `grok login`. The HUD reads `~/.grok/auth.json`, or `$GROK_HOME/auth.json` when `GROK_HOME` is an absolute path. If the API omits `creditUsagePercent` (for example on the Free plan), the bar stays unavailable instead of showing 0%. The access token is not shown in the UI, logs, or local API.
+- **Antigravity (`agy`)** — 5-hour and weekly quota from `agy` 1.1.11 or newer. A saved login is checked first (macOS Keychain `gemini` / `antigravity`, Windows Credential Manager, or `~/.gemini/antigravity-cli/antigravity-oauth-token`) so a signed-out machine does not open a browser. Polling stops if the CLI output looks like a billed model turn.
 
-Enable Copilot, Grok, and Antigravity individually under **Settings**. When data is unavailable, the card shows a status instead of a fake 0% and the rest of the app keeps working.
+Enable Copilot, Grok, and Antigravity individually under **Settings**. When data is unavailable, the card shows a status instead of a fake 0%. A slower provider, such as `agy`, keeps its last bars on screen while the others refresh.
 
 > Codex uses its documented App Server API. GitHub Copilot, Grok, and Antigravity remain experimental integrations. Grok and Antigravity usage parsing is adapted from [stablyai/orca](https://github.com/stablyai/orca) (MIT); see `NOTICE`.
 
@@ -127,7 +127,7 @@ English and Japanese, with automatic OS language detection.
 | **Floating Window** | Always on top, opacity |
 | **Alerts** | Notification threshold (%) per usage window |
 | **OpenAI Codex** | Enable official Codex usage tracking and configure its tray/alert windows |
-| **β Providers** | Enable GitHub Copilot, Grok, and Antigravity usage tracking |
+| **β Providers** | GitHub Copilot (`gh auth login`), Grok (`grok login`), and Antigravity (`agy` 1.1.11+ with a saved login) |
 
 ---
 
@@ -165,7 +165,10 @@ GET http://127.0.0.1:49485/usage
   "last_updated": "2026-08-26T04:51:38.831Z",
   "providers": {
     "claude": { "pace": { "provider": "claude", "source": "claude-code-jsonl" } },
-    "codex": { "pace": { "provider": "codex", "source": "codex-rate-limit-delta" } }
+    "codex": { "pace": { "provider": "codex", "source": "codex-rate-limit-delta" } },
+    "copilot": null,
+    "grok": null,
+    "antigravity": null
   },
   "claude_code_pace": { "provider": "claude", "source": "claude-code-jsonl" },
   "cc_pace": { "provider": "claude", "source": "claude-code-jsonl" }
@@ -178,7 +181,7 @@ GET http://127.0.0.1:49485/usage
 | `seven_day` | 7-day rolling window |
 | `extra_usage` | Monthly add-on credits, or `null` if not enabled |
 | `last_updated` | Timestamp of the last successful data fetch |
-| `providers` | Provider-scoped v2 representation. Claude and Codex pace values cannot be confused by field name. |
+| `providers` | Provider-scoped v2 representation. Claude and Codex pace values cannot be confused by field name. `copilot`, `grok`, and `antigravity` are usage windows only — access tokens and keychain secrets are never included. |
 | `claude_code_pace` | Claude Code JSONL-based fuel/range. Includes pricing catalog metadata and any fallback/unpriced model IDs. |
 | `cc_pace` | Backward-compatible alias of `claude_code_pace`; it is never a Codex estimate. |
 

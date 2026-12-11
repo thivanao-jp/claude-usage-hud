@@ -97,14 +97,13 @@ export class GitHubCopilotFetcher {
       }
       if (res.ok) {
         const data = await res.json() as Record<string, unknown>
-        this.log('copilot: copilot_internal/user raw:', JSON.stringify(data))
         const parsed = parseCopilotUsageResponse(data)
         this.setStatus('logged-in')
         return parsed
       }
       this.log('copilot: copilot_internal/user unexpected status', res.status)
-    } catch (e) {
-      this.log('copilot: fetch error:', e)
+    } catch {
+      this.log('copilot: fetch error')
     }
 
     return null
@@ -151,7 +150,7 @@ export class GitHubCopilotFetcher {
       return null
     }
 
-    this.log('copilot: browser raw:', JSON.stringify(raw))
+    this.log('copilot: browser result:', raw && 'error' in raw ? raw.error : 'json')
 
     if (!raw || 'error' in raw) {
       const err = (raw as { error: string } | null)?.error ?? ''

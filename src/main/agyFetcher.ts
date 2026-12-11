@@ -57,8 +57,8 @@ export class AntigravityFetcher {
         platform: this.deps.platform,
         homeDir: this.deps.homeDir,
       })))()
-    } catch (err) {
-      this.log('agy: credential check failed', err instanceof Error ? err.message : err)
+    } catch {
+      this.log('agy: credential check failed')
       return this.finish({ fiveHour: null, weekly: null, status: 'error', version: null })
     }
     if (presence === 'absent') return this.finish({ fiveHour: null, weekly: null, status: 'signed-out', version: null })
@@ -121,7 +121,8 @@ export class AntigravityFetcher {
       return await runCli(launch, timeout)
     } catch (err) {
       if (err instanceof CliNotFoundError) return 'missing'
-      this.log('agy: command failed', err instanceof Error ? err.message : err)
+      // CLI stderr can echo auth failures; keep it out of the log file.
+      this.log('agy: command failed')
       return null
     }
   }

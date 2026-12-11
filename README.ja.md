@@ -67,11 +67,11 @@ Claude の使用状況をメニューバーとフローティングウィンド�
 他の AI サービスの使用量データを任意で表示できます。
 
 - **OpenAI Codex** — 公式Codex CLI App Serverから現在の利用枠を取得します。表示する枠名はプランから返された実際の枠長（例: 15m / 5h / 7d）に追従します。Codex CLIのインストールとChatGPTログインが必要です
-- **GitHub Copilot** — 月間 AI クレジット。`gh auth token`（GitHub CLI のインストールとログインが必要）で取得します
-- **Grok** — ローカルの Grok CLI ログイン（`~/.grok/auth.json`。`GROK_HOME` が絶対パスのときはその配下）から週次クレジットを取得します。Free プランなどで使用率が無い場合は 0% にせず未取得のままにします
-- **Antigravity（`agy`）** — `agy` 1.1.11 以上から 5時間枠と週次枠を取得します。実行前にログイン済みかを確認し、古い CLI が `/usage` をモデルターンとして扱った場合は以降の取得を止めます
+- **GitHub Copilot** — `quota_snapshots.premium_interactions` の月間 AI クレジットを `gh auth token` で取得します。パッケージ版では Homebrew（macOS）または PATH / Program Files（Windows）から `gh` を解決します。`free_limited_copilot` のようにプレミアム枠が無いプランは 100% 扱いにせず、chat または completions にフォールバックします。無制限のプレミアム枠はそのまま無制限と表示します
+- **Grok** — `grok login` 後の週次クレジット。`~/.grok/auth.json`（`GROK_HOME` が絶対パスのときはその配下）を読みます。Free プランなどで `creditUsagePercent` が無い場合は 0% にせず未取得のままにします。アクセストークンは画面・ログ・ローカル API に出しません
+- **Antigravity（`agy`）** — `agy` 1.1.11 以上の 5時間枠と週次枠。実行前に保存済みログイン（macOS キーチェーン `gemini` / `antigravity`、Windows 資格情報マネージャー、または `~/.gemini/antigravity-cli/antigravity-oauth-token`）を確認し、未ログイン時にブラウザを開きません。出力が課金されるモデルターンに見える場合は以降の取得を止めます
 
-**設定** で Copilot / Grok / Antigravity を個別に有効化できます。取得できないときは 0% ではなく状態を表示し、他の機能には影響しません。
+**設定** で Copilot / Grok / Antigravity を個別に有効化できます。取得できないときは 0% ではなく状態を表示します。`agy` のように遅いプロバイダーは、他の更新中も直前のバーを表示したままにします。
 
 > Codexは公開されたApp Server APIを使用します。GitHub Copilot、Grok、Antigravity は試験的な連携です。Grok と Antigravity の使用量の読み取りは [stablyai/orca](https://github.com/stablyai/orca)（MIT）を参考にしています。`NOTICE` を参照してください。
 
@@ -127,7 +127,7 @@ Claude の使用状況をメニューバーとフローティングウィンド�
 | **フローティングウィンドウ** | 最前面表示・透明度 |
 | **アラート** | 各使用枠の通知閾値 (%) |
 | **OpenAI Codex** | 正式なCodex使用量追跡を有効化し、トレイ・アラートの枠を設定 |
-| **β プロバイダー** | GitHub Copilot、Grok、Antigravity の使用量追跡を有効化 |
+| **β プロバイダー** | GitHub Copilot（`gh auth login`）、Grok（`grok login`）、Antigravity（`agy` 1.1.11 以上でログイン済み） |
 
 ---
 
@@ -165,7 +165,10 @@ GET http://127.0.0.1:49485/usage
   "last_updated": "2026-08-26T04:51:38.831Z",
   "providers": {
     "claude": { "pace": { "provider": "claude", "source": "claude-code-jsonl" } },
-    "codex": { "pace": { "provider": "codex", "source": "codex-rate-limit-delta" } }
+    "codex": { "pace": { "provider": "codex", "source": "codex-rate-limit-delta" } },
+    "copilot": null,
+    "grok": null,
+    "antigravity": null
   },
   "claude_code_pace": { "provider": "claude", "source": "claude-code-jsonl" },
   "cc_pace": { "provider": "claude", "source": "claude-code-jsonl" }
@@ -178,7 +181,7 @@ GET http://127.0.0.1:49485/usage
 | `seven_day` | 7日間ローリング枠 |
 | `extra_usage` | 月次追加クレジット、未有効時は `null` |
 | `last_updated` | 最後に成功したデータ取得のタイムスタンプ |
-| `providers` | プロバイダー別のv2正規形。ClaudeとCodexのpaceをフィールド名だけで判別できます。 |
+| `providers` | プロバイダー別のv2正規形。ClaudeとCodexのpaceをフィールド名だけで判別できます。`copilot` / `grok` / `antigravity` は使用枠のみで、アクセストークンやキーチェーンの秘密は含みません。 |
 | `claude_code_pace` | Claude Code JSONL由来の燃費・航続。価格表情報、系列フォールバック、未価格モデルも含みます。 |
 | `cc_pace` | `claude_code_pace`の後方互換alias。Codexの予測値にはなりません。 |
 

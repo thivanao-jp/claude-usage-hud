@@ -39,5 +39,8 @@ describe('local usage API contract', () => {
     expect(payload.providers.codex.pace.source).toBe('codex-rate-limit-delta')
     expect(payload.providers.grok).toBeNull()
     expect(payload.providers.antigravity).toBeNull()
+    const serialized = JSON.stringify(payload)
+    expect(serialized).not.toContain('accessToken')
+    expect(serialized).not.toContain('super-secret-token')
   })
 })
