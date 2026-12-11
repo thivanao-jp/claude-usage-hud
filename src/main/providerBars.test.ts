@@ -61,6 +61,33 @@ describe('provider window bars', () => {
     expect(getUltraHeight(enabled, null, beta) - getUltraHeight(base, null, beta)).toBe(ULTRA_BAR_H * 4)
   })
 
+  it('counts weekly-only Grok plus both Antigravity windows, with no monthly placeholder', () => {
+    const base = settings()
+    const enabled = settings({
+      betaProviders: { grok: { enabled: true }, agy: { enabled: true } },
+    })
+    const beta = {
+      copilot: null,
+      codex: null,
+      grok: {
+        status: 'ok' as const,
+        planType: 'SuperGrok',
+        weekly: { utilization: 28, resetDate: '2026-12-16T04:00:00.000Z' },
+        monthly: null,
+      },
+      agy: {
+        status: 'ok' as const,
+        version: null,
+        fiveHour: { utilization: 18, resetDate: '2026-12-11T20:00:00.000Z' },
+        weekly: { utilization: 34, resetDate: '2026-12-16T06:00:00.000Z' },
+      },
+    } satisfies BetaProvidersData
+
+    expect(getCompactHeight(enabled, null, beta) - getCompactHeight(base, null, beta)).toBe(COMPACT_BAR_H * 3)
+    expect(getDetailHeight(enabled, beta) - getDetailHeight(base, beta)).toBe(DETAIL_BETA_H * 3)
+    expect(getUltraHeight(enabled, null, beta) - getUltraHeight(base, null, beta)).toBe(ULTRA_BAR_H * 3)
+  })
+
   it('reserves one status row in compact and detail when usage is unavailable, and none in ultra', () => {
     const enabled = settings({ betaProviders: { grok: { enabled: true } } })
     const beta = {
