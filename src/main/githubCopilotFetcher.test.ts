@@ -42,6 +42,27 @@ describe('Copilot usage parsing', () => {
     })).toBeNull()
   })
 
+  it('uses chat when free_limited_copilot has an empty premium_interactions quota', () => {
+    const parsed = parseCopilotUsageResponse({
+      copilot_plan: 'individual',
+      access_type_sku: 'free_limited_copilot',
+      quota_reset_date: '2027-01-01',
+      quota_reset_date_utc: '2027-01-01T00:00:00.000Z',
+      quota_snapshots: {
+        chat: { has_quota: true, entitlement: 200, remaining: 200, quota_remaining: 200, percent_remaining: 100, unlimited: false },
+        completions: { has_quota: true, entitlement: 2000, remaining: 2000, quota_remaining: 2000, percent_remaining: 100, unlimited: false },
+        premium_interactions: { has_quota: false, entitlement: 0, remaining: 0, quota_remaining: 0, percent_remaining: 0, unlimited: false },
+      },
+    })
+    expect(parsed).toEqual({
+      used: 0,
+      limit: 200,
+      utilization: 0,
+      resetDate: '2027-01-01T00:00:00.000Z',
+      planType: 'individual',
+    })
+  })
+
   it('reports an unlimited primary quota instead of a smaller chat bucket', () => {
     expect(parseCopilotUsageResponse({
       copilot_plan: 'business',

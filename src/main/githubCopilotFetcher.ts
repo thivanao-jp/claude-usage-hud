@@ -260,6 +260,8 @@ function ghExtraPath(): string[] {
 /**
  * レスポンスから使用量データを解析する。
  * `remaining` が欠けるときに 0 とみなして 100% にはしない。percent_remaining を使う。
+ * `has_quota: false` または `entitlement: 0`（unlimited ではない）は枠なしであり、
+ * premium_interactions がその形なら chat / completions にフォールバックする。
  */
 export function parseCopilotUsageResponse(data: Record<string, unknown>): CopilotUsageData | null {
   const planType = String(data['copilot_plan'] ?? data['plan'] ?? 'unknown')
@@ -269,14 +271,18 @@ export function parseCopilotUsageResponse(data: Record<string, unknown>): Copilo
   if (snapshots && typeof snapshots === 'object') {
     const snaps = snapshots as Record<string, unknown>
     const primaryKeys = ['premium_interactions', 'ai_credits', 'credits']
-    let sawPrimary = false
+    let blockChatFallback = false
     for (const key of primaryKeys) {
       if (!(key in snaps)) continue
-      sawPrimary = true
+      const state = quotaState(snaps[key])
+      if (state === 'inactive') continue
       const parsed = parseSnapshot(snaps[key], planType, resetDate)
       if (parsed) return parsed
+      // A real primary bucket that we could not read must not be replaced by chat.
+      // An inactive one (no quota / zero entitlement) is skipped above.
+      blockChatFallback = true
     }
-    if (!sawPrimary) {
+    if (!blockChatFallback) {
       for (const key of ['chat', 'completions']) {
         const parsed = parseSnapshot(snaps[key], planType, resetDate)
         if (parsed) return parsed
@@ -287,13 +293,28 @@ export function parseCopilotUsageResponse(data: Record<string, unknown>): Copilo
   return parseFlat(data, planType, resetDate)
 }
 
+/** unlimited stays a result. has_quota false or entitlement 0 is not an active meter. */
+function quotaState(snap: unknown): 'unlimited' | 'inactive' | 'active' {
+  if (!snap || typeof snap !== 'object') return 'inactive'
+  const s = snap as Record<string, unknown>
+  if (s['unlimited'] === true) return 'unlimited'
+  if (s['has_quota'] === false) return 'inactive'
+  const entitlement = finiteNumber(s['entitlement'])
+  if (entitlement === 0) return 'inactive'
+  return 'active'
+}
+
 function parseSnapshot(snap: unknown, planType: string, resetDate: string | null): CopilotUsageData | null {
   if (!snap || typeof snap !== 'object') return null
   const s = snap as Record<string, unknown>
   if (s['unlimited'] === true) {
     return { used: 0, limit: 0, utilization: 0, resetDate, planType, unlimited: true }
   }
+  // Free plans report premium_interactions as has_quota false, entitlement 0, percent_remaining 0.
+  // That is "no premium quota", not 100% used.
+  if (s['has_quota'] === false) return null
   const entitlement = finiteNumber(s['entitlement'])
+  if (entitlement === 0) return null
   const remaining = firstNumber(s, ['remaining', 'quota_remaining'])
   const percentRemaining = finiteNumber(s['percent_remaining'])
   if (entitlement != null && entitlement > 0 && remaining != null) {
