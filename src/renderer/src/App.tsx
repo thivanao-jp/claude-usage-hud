@@ -19,7 +19,7 @@ const defaultSettings: Settings = {
   language: 'auto',
   theme: 'auto',
   tray: { show5h: true, show7d: true, showOauth: false, showOpus: false, showSonnet: false, showExtra: false, showFields: {}, showCodexPrimary: true, showCodexSecondary: true, showCodexCredits: true },
-  window: { opacity: 90, alwaysOnTop: true },
+  window: { opacity: 90, alwaysOnTop: true, ultraHoverHide: true },
   alerts: {},
   pace: { workHoursOnly: false, workDayStart: 5, workDayEnd: 22, excludeWeekends: true },
   codex: { enabled: false, creditGaugeMax: DEFAULT_CREDIT_GAUGE_MAX },

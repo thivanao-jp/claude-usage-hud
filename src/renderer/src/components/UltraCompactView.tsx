@@ -58,11 +58,22 @@ export function UltraCompactView({ usage, settings, beta, isStale, ccPace }: Pro
   const th = useTheme()
 
   const clickThrough = settings.window.clickThrough ?? true
+  // 未保存の既存設定は ON。ホバー非表示のあいだは main が不透明度とクリックスルーを持つ。
+  const hoverHide = settings.window.ultraHoverHide !== false
   useEffect(() => {
+    if (hoverHide) {
+      const sample = () => window.api.sampleUltraHover()
+      sample()
+      document.addEventListener('mousemove', sample)
+      return () => {
+        document.removeEventListener('mousemove', sample)
+        window.api.setIgnoreMouseEvents(false)
+      }
+    }
     if (!clickThrough) return
     window.api.setIgnoreMouseEvents(true)
     return () => window.api.setIgnoreMouseEvents(false)
-  }, [clickThrough])
+  }, [hoverHide, clickThrough])
 
   const usageRecord = usage as (Record<string, UsageEntry | null> | null)
   const showFields = settings.tray.showFields ?? {}

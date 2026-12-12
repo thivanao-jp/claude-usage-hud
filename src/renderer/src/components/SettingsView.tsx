@@ -32,7 +32,7 @@ const defaultSettings: Settings = {
       omelette_promotional: false,
     },
   },
-  window: { opacity: 90, alwaysOnTop: true },
+  window: { opacity: 90, alwaysOnTop: true, ultraHoverHide: true },
   alerts: {},
   pace: { workHoursOnly: false, workDayStart: 5, workDayEnd: 22, excludeWeekends: true },
   codex: { enabled: false, creditGaugeMax: DEFAULT_CREDIT_GAUGE_MAX },
@@ -381,6 +381,15 @@ export function SettingsView({ onSettingsChange }: Props) {
             onChange={e => upd(p => ({ ...p, window: { ...p.window, opacity: Number(e.target.value) } }))}
             style={{ width: '100%' }}
           />
+        </div>
+        <div style={{ marginTop: 10 }}>
+          <CheckRow
+            label={t('ultraHoverHide')}
+            checked={s.window.ultraHoverHide !== false}
+            onChange={v => upd(p => ({ ...p, window: { ...p.window, ultraHoverHide: v } }))}
+            th={th}
+          />
+          <div style={{ fontSize: 11, color: th.textFaint2, marginTop: 4 }}>{t('ultraHoverHideHint')}</div>
         </div>
       </Section>
 

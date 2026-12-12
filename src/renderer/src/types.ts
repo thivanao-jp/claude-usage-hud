@@ -77,6 +77,8 @@ export interface Settings {
     opacity: number
     alwaysOnTop: boolean
     clickThrough?: boolean
+    /** Ultra: hide and click through while the pointer is over the window. Missing means ON. */
+    ultraHoverHide?: boolean
     compactX?: number
     compactY?: number
     detailX?: number
@@ -265,6 +267,7 @@ declare global {
       onPricingCatalogUpdated: (cb: (snapshot: PricingCatalogSnapshot) => void) => () => void
       setIgnoreMouseEvents: (ignore: boolean) => void
       setWindowOpacity: (opacity: number) => void
+      sampleUltraHover: () => void
       // cc-pace-meter
       getCcPaceData: () => Promise<CcPaceData>
       // Beta providers
