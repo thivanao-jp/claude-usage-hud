@@ -59,6 +59,7 @@ Live usage percentages always visible in the macOS menu bar or Windows system tr
 ### Appearance
 - **Dark / Light / Auto** theme (follows system setting when set to Auto)
 - Adjustable window opacity and always-on-top toggle
+- Click-through outside the title bar. In Ultra, the HUD hides while the pointer is over it (on by default) and clicks pass through
 
 ### Alerts
 OS notifications when any usage window exceeds a configurable threshold.
@@ -124,7 +125,7 @@ English and Japanese, with automatic OS language detection.
 | **Language** | Auto (OS) / English / 日本語 |
 | **Menu Bar Display** | Toggle which windows appear in the tray label |
 | **Update Interval** | 1 / 5 / 10 / 30 minutes |
-| **Floating Window** | Always on top, opacity |
+| **Floating Window** | Always on top, opacity, click-through. Ultra hides on hover (on by default) |
 | **Alerts** | Notification threshold (%) per usage window |
 | **OpenAI Codex** | Enable official Codex usage tracking and configure its tray/alert windows |
 | **β Providers** | GitHub Copilot (`gh auth login`), Grok (`grok login`), and Antigravity (`agy` 1.1.11+ with a saved login) |
