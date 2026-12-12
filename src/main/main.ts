@@ -15,7 +15,7 @@ import { appendFileSync, mkdirSync, statSync, renameSync, writeFileSync } from '
 import { createServer as createHttpServer, IncomingMessage, ServerResponse } from 'http'
 import { is } from '@electron-toolkit/utils'
 import { autoUpdater } from 'electron-updater'
-import { loadSettings, saveSettings, Settings, ViewMode, UltraPosition } from './settings'
+import { loadSettings, peekHoverControl, saveSettings, Settings, ViewMode, UltraPosition } from './settings'
 import { UsageData, ProfileData, UsageEntry, BetaProvidersData } from './claudeApi'
 import { WEEKLY_FIELD_DEFS } from './fieldDefs'
 import { saveUsageHistory, getUsageHistory, debugSeedHistory, debugClearHistory, saveCodexUsageHistory, getCodexPaceHistory } from './db'
@@ -33,7 +33,7 @@ import { calculateCodexPace } from './codexPaceMeter'
 import { getPricingCatalogSnapshot, initializeModelPricing } from './modelPricing'
 import { buildLocalUsagePayload } from './localUsagePayload'
 import { displaySignature, findDisplayByOrigin, fitIntoWorkArea, upsertLayout, type DisplayInfo } from './displayLayouts'
-import { pointerOverBounds, UltraHoverController } from './ultraHoverHide'
+import { pointerInHoverZone, pointerOverBounds, ULTRA_HOVER_NEAR_PX, UltraHoverController } from './ultraHoverHide'
 
 // ---- Screenshot / Debug Mock Mode ----
 // README用スクリーンショット生成のための開発専用モード。パッケージ済みアプリでは絶対に有効化されない。
@@ -89,26 +89,32 @@ let ultraDragActive = false
 // Ultra のホバー非表示。hide()/show() は使わない（Spaces・フォーカス・最前面を崩さない）。
 const ultraHover = new UltraHoverController({
   getState: () => {
-    const s = loadSettings()
+    const fields = peekHoverControl()
     const win = hudWindow
     const usable = !!win && !win.isDestroyed() && win.isVisible() && !win.isMinimized()
     let pointerInside = false
+    let pointerNearby = false
     if (usable && win) {
       try {
-        pointerInside = pointerOverBounds(screen.getCursorScreenPoint(), win.getBounds())
+        const cursor = screen.getCursorScreenPoint()
+        const bounds = win.getBounds()
+        pointerInside = pointerInHoverZone(cursor, bounds, ultraHover.isHidden)
+        pointerNearby = pointerInside || pointerOverBounds(cursor, bounds, ULTRA_HOVER_NEAR_PX)
       } catch {
         pointerInside = false
+        pointerNearby = false
       }
     }
     return {
-      hoverHide: s.window.ultraHoverHide,
-      viewMode: s.viewMode,
+      hoverHide: fields.ultraHoverHide,
+      viewMode: fields.viewMode,
       screenshotMode: SCREENSHOT_MODE,
       windowVisible: usable,
       dragging: ultraDragActive,
       pointerInside,
-      opacityPercent: s.window.opacity ?? 100,
-      clickThrough: s.window.clickThrough,
+      pointerNearby,
+      opacityPercent: fields.opacityPercent,
+      clickThrough: fields.clickThrough,
     }
   },
   setOpacity: (opacity) => {

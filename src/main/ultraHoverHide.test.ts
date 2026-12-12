@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import {
+  ULTRA_HOVER_IDLE_POLL_MS,
+  ULTRA_HOVER_OUTSET_PX,
   ULTRA_HOVER_POLL_MS,
+  ULTRA_HOVER_SHOW_EXTRA_PX,
   UltraHoverController,
   UltraHoverHost,
   UltraHoverState,
   decideUltraHover,
+  pointerInHoverZone,
   pointerOverBounds,
 } from './ultraHoverHide'
 
@@ -16,6 +20,7 @@ function state(overrides: Partial<UltraHoverState> = {}): UltraHoverState {
     windowVisible: true,
     dragging: false,
     pointerInside: false,
+    pointerNearby: true,
     opacityPercent: 90,
     clickThrough: true,
     ...overrides,
@@ -25,14 +30,15 @@ function state(overrides: Partial<UltraHoverState> = {}): UltraHoverState {
 function harness(initial: Partial<UltraHoverState> = {}) {
   const opacity: number[] = []
   const ignore: boolean[] = []
+  const events: string[] = []
   let scheduled: (() => void) | null = null
   let scheduledMs: number | null = null
   const cancelled = { n: 0 }
   const current = state(initial)
   const host: UltraHoverHost = {
     getState: () => current,
-    setOpacity: (value) => { opacity.push(value) },
-    setIgnoreMouseEvents: (value) => { ignore.push(value) },
+    setOpacity: (value) => { opacity.push(value); events.push(`opacity:${value}`) },
+    setIgnoreMouseEvents: (value) => { ignore.push(value); events.push(`ignore:${value}`) },
     schedule: (run, ms) => {
       scheduled = run
       scheduledMs = ms
@@ -49,6 +55,7 @@ function harness(initial: Partial<UltraHoverState> = {}) {
     current,
     opacity,
     ignore,
+    events,
     get cancels() { return cancelled.n },
     scheduled: () => scheduled,
     scheduledMs: () => scheduledMs,
@@ -70,6 +77,24 @@ describe('pointerOverBounds', () => {
     const negative = { x: -200, y: -50, width: 80, height: 30 }
     expect(pointerOverBounds({ x: -200, y: -50 }, negative)).toBe(true)
     expect(pointerOverBounds({ x: -120, y: -50 }, negative)).toBe(false)
+  })
+})
+
+describe('pointerInHoverZone', () => {
+  const bounds = { x: 100, y: 40, width: 80, height: 30 }
+  const justOutside = { x: bounds.x - ULTRA_HOVER_OUTSET_PX, y: bounds.y }
+  const betweenThresholds = {
+    x: bounds.x - ULTRA_HOVER_OUTSET_PX - Math.floor(ULTRA_HOVER_SHOW_EXTRA_PX / 2),
+    y: bounds.y,
+  }
+  const clear = { x: bounds.x - ULTRA_HOVER_OUTSET_PX - ULTRA_HOVER_SHOW_EXTRA_PX - 1, y: bounds.y }
+
+  it('hides before the pointer covers the window and does not flicker on the edge', () => {
+    expect(pointerInHoverZone(justOutside, bounds, false)).toBe(true)
+    expect(pointerInHoverZone(betweenThresholds, bounds, false)).toBe(false)
+    expect(pointerInHoverZone(betweenThresholds, bounds, true)).toBe(true)
+    expect(pointerInHoverZone(clear, bounds, true)).toBe(false)
+    expect(pointerInHoverZone({ x: 110, y: 50 }, bounds, false)).toBe(true)
   })
 })
 
@@ -151,6 +176,34 @@ describe('UltraHoverController', () => {
     expect(h.controller.isHidden).toBe(false)
     expect(h.controller.isEngaged).toBe(true)
     expect(h.cancels).toBe(0)
+  })
+
+  it('polls every frame near the window and more slowly when the pointer is far', () => {
+    const h = harness({ pointerInside: false, pointerNearby: false })
+    h.controller.sync()
+    expect(h.scheduledMs()).toBe(ULTRA_HOVER_IDLE_POLL_MS)
+
+    h.current.pointerNearby = true
+    h.scheduled()!()
+    expect(h.scheduledMs()).toBe(ULTRA_HOVER_POLL_MS)
+    expect(h.cancels).toBe(1)
+
+    h.scheduled()!()
+    expect(h.cancels).toBe(1)
+
+    h.current.pointerInside = true
+    h.current.pointerNearby = false
+    h.scheduled()!()
+    expect(h.controller.isHidden).toBe(true)
+    expect(h.scheduledMs()).toBe(ULTRA_HOVER_POLL_MS)
+  })
+
+  it('lets clicks through before the window fades when click-through is off', () => {
+    const h = harness({ clickThrough: false, pointerInside: false })
+    h.controller.sync()
+    h.current.pointerInside = true
+    h.scheduled()!()
+    expect(h.events.slice(-2)).toEqual(['ignore:true', 'opacity:0'])
   })
 
   it('ignores further pointer samples once hidden so the poller owns leave detection', () => {

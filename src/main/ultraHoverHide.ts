@@ -5,11 +5,21 @@
  * show() がフォーカスを奪う。ウィンドウは残したまま setOpacity(0) と
  * setIgnoreMouseEvents(true) で見えなくし、下のアプリへクリックを通す。
  * 隠したあとはヒットテストが外れるので mouseleave は来ない。ポインタが領域を
- * 離れたかは画面座標のポーリングで判定する。
- * HUD_SCREENSHOT_MODE、compact、detail では動かさない。
+ * 離れたかは画面座標のポーリングで判定する。間隔は時間のデバウンスではなく、
+ * 近いときは 1 フレーム前後、遠いときは粗くする。縁の数ピクセルだけ再表示を遅らせ、
+ * 点滅を防ぐ。HUD_SCREENSHOT_MODE、compact、detail では動かさない。
  */
 
-export const ULTRA_HOVER_POLL_MS = 50
+/** ポインタが近いか、乗っているか、隠れているあいだ。 */
+export const ULTRA_HOVER_POLL_MS = 8
+/** ポインタが窓から離れているあいだ。進入前に速い間隔へ切り替える。 */
+export const ULTRA_HOVER_IDLE_POLL_MS = 32
+/** この距離の内側は速い間隔。速い移動でも窓に届く前に切り替わる。 */
+export const ULTRA_HOVER_NEAR_PX = 192
+/** 窓の外この分までを進入とみなし、カーソルが絵に重なる前にどける。 */
+export const ULTRA_HOVER_OUTSET_PX = 12
+/** 隠したあとは、さらにこの分だけ外へ出るまで再表示しない。 */
+export const ULTRA_HOVER_SHOW_EXTRA_PX = 6
 
 export interface Pointer {
   x: number
@@ -36,6 +46,8 @@ export interface UltraHoverState {
   /** ドラッグ中は不透明度をドラッグ側に渡し、ホバー非表示を止める。 */
   dragging: boolean
   pointerInside: boolean
+  /** 窓から ULTRA_HOVER_NEAR_PX 以内。速いポーリングに切り替える。 */
+  pointerNearby: boolean
   /** 設定の不透明度（0〜100）。 */
   opacityPercent: number
   /** 未設定は ON（表示中の Ultra / Compact の既存の既定）。 */
@@ -59,12 +71,23 @@ export interface UltraHoverHost {
   cancel(handle: unknown): void
 }
 
-/** 左上は含み、右端・下端の次のピクセルは含まない。 */
-export function pointerOverBounds(pointer: Pointer, bounds: WindowBounds): boolean {
-  return pointer.x >= bounds.x
-    && pointer.y >= bounds.y
-    && pointer.x < bounds.x + bounds.width
-    && pointer.y < bounds.y + bounds.height
+/** 左上は含み、右端・下端の次のピクセルは含まない。outset は四辺の外へ広げる。 */
+export function pointerOverBounds(pointer: Pointer, bounds: WindowBounds, outset = 0): boolean {
+  return pointer.x >= bounds.x - outset
+    && pointer.y >= bounds.y - outset
+    && pointer.x < bounds.x + bounds.width + outset
+    && pointer.y < bounds.y + bounds.height + outset
+}
+
+/**
+ * 表示中は OUTSET で早めに隠し、非表示中はさらに SHOW_EXTRA だけ外へ出るまで戻さない。
+ * 時間では待たない。縁に止めたカーソルが 1px 揺れて点滅するのを防ぐ。
+ */
+export function pointerInHoverZone(pointer: Pointer, bounds: WindowBounds, currentlyHidden: boolean): boolean {
+  const outset = currentlyHidden
+    ? ULTRA_HOVER_OUTSET_PX + ULTRA_HOVER_SHOW_EXTRA_PX
+    : ULTRA_HOVER_OUTSET_PX
+  return pointerOverBounds(pointer, bounds, outset)
 }
 
 function clampOpacity(percent: number): number {
@@ -100,16 +123,14 @@ export function decideUltraHover(state: UltraHoverState): UltraHoverDecision {
  */
 export class UltraHoverController {
   private timer: unknown = null
+  private timerMs: number | null = null
   private hidden = false
   private engaged = false
   private suspendedForDrag = false
   private appliedOpacity: number | null = null
   private appliedIgnore: boolean | null = null
 
-  constructor(
-    private readonly host: UltraHoverHost,
-    private readonly pollMs = ULTRA_HOVER_POLL_MS,
-  ) {}
+  constructor(private readonly host: UltraHoverHost) {}
 
   get isHidden(): boolean {
     return this.hidden
@@ -175,19 +196,23 @@ export class UltraHoverController {
     this.suspendedForDrag = false
     this.engaged = true
     this.hidden = decision.hidden
-    this.ensureTimer()
+    const fast = decision.hidden || state.pointerInside || state.pointerNearby
+    this.ensureTimer(fast ? ULTRA_HOVER_POLL_MS : ULTRA_HOVER_IDLE_POLL_MS)
     this.apply(decision.opacity, decision.ignoreMouse)
   }
 
-  private ensureTimer(): void {
-    if (this.timer != null) return
-    this.timer = this.host.schedule(() => this.sync(), this.pollMs)
+  private ensureTimer(ms: number): void {
+    if (this.timer != null && this.timerMs === ms) return
+    this.stopTimer()
+    this.timerMs = ms
+    this.timer = this.host.schedule(() => this.sync(), ms)
   }
 
   private stopTimer(): void {
     if (this.timer == null) return
     this.host.cancel(this.timer)
     this.timer = null
+    this.timerMs = null
   }
 
   private releaseMouse(): void {
@@ -200,13 +225,20 @@ export class UltraHoverController {
     const opacityChanged = this.appliedOpacity !== opacity
     const ignoreChanged = this.appliedIgnore !== ignore
     if (!opacityChanged && !ignoreChanged) return
-    // setOpacity がマウス透過を戻すプラットフォームがあるので、不透明度のあとに透過を書き直す。
+    // 隠すときは先にクリックを通す。戻すときは先に不透明度を戻してからクリックを受ける。
+    // setOpacity がマウス透過を消す環境があるので、不透明度だけ変わったときも透過を書き直す。
+    if (ignoreChanged && ignore) {
+      this.appliedIgnore = true
+      this.host.setIgnoreMouseEvents(true)
+    }
     if (opacityChanged) {
       this.appliedOpacity = opacity
       this.host.setOpacity(opacity)
     }
-    if (opacityChanged || ignoreChanged) {
-      this.appliedIgnore = ignore
+    if (ignoreChanged && !ignore) {
+      this.appliedIgnore = false
+      this.host.setIgnoreMouseEvents(false)
+    } else if (opacityChanged && !ignoreChanged) {
       this.host.setIgnoreMouseEvents(ignore)
     }
   }

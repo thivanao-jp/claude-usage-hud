@@ -8,7 +8,7 @@ vi.mock('electron', () => ({
   app: { getPath: () => dir },
 }))
 
-import { loadSettings, mergeSavedSettings, saveSettings } from './settings'
+import { loadSettings, mergeSavedSettings, peekHoverControl, saveSettings } from './settings'
 
 beforeAll(() => {
   mkdirSync(dir, { recursive: true })
@@ -60,5 +60,20 @@ describe('ultra hover-hide setting defaults', () => {
     expect(mergeSavedSettings({ window: { opacity: 40 } }).window.ultraHoverHide).toBe(true)
     expect(mergeSavedSettings({ window: { ultraHoverHide: false } }).window.ultraHoverHide).toBe(false)
     expect(mergeSavedSettings({ window: { opacity: 40 } }).window.opacity).toBe(40)
+  })
+
+  it('updates the in-memory hover snapshot when settings are saved', () => {
+    const settings = loadSettings()
+    settings.viewMode = 'ultra'
+    settings.window.opacity = 55
+    settings.window.ultraHoverHide = false
+    saveSettings(settings)
+    expect(peekHoverControl()).toMatchObject({
+      viewMode: 'ultra',
+      opacityPercent: 55,
+      ultraHoverHide: false,
+    })
+    settings.window.ultraHoverHide = true
+    saveSettings(settings)
   })
 })

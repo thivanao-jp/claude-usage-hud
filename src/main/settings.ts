@@ -182,16 +182,46 @@ export function mergeSavedSettings(saved: any): Settings {
   return merged
 }
 
+export interface HoverControlSnapshot {
+  viewMode: ViewMode
+  opacityPercent: number
+  clickThrough?: boolean
+  ultraHoverHide?: boolean
+}
+
+/** ホバー判定は毎フレーム settings.json を読まない。load / save のときだけ更新する。 */
+let hoverControlCache: HoverControlSnapshot | null = null
+
+function rememberHoverControl(s: Settings): void {
+  hoverControlCache = {
+    viewMode: s.viewMode,
+    opacityPercent: s.window.opacity ?? 100,
+    clickThrough: s.window.clickThrough,
+    ultraHoverHide: s.window.ultraHoverHide,
+  }
+}
+
+export function peekHoverControl(): HoverControlSnapshot {
+  if (!hoverControlCache) rememberHoverControl(loadSettings())
+  return hoverControlCache!
+}
+
 export function loadSettings(): Settings {
   const p = settingsPath()
-  if (!existsSync(p)) return mergeSavedSettings(null)
-  try {
-    return mergeSavedSettings(JSON.parse(readFileSync(p, 'utf-8')))
-  } catch {
-    return mergeSavedSettings(null)
+  let merged: Settings
+  if (!existsSync(p)) merged = mergeSavedSettings(null)
+  else {
+    try {
+      merged = mergeSavedSettings(JSON.parse(readFileSync(p, 'utf-8')))
+    } catch {
+      merged = mergeSavedSettings(null)
+    }
   }
+  rememberHoverControl(merged)
+  return merged
 }
 
 export function saveSettings(s: Settings): void {
   writeFileSync(settingsPath(), JSON.stringify(s, null, 2), 'utf-8')
+  rememberHoverControl(s)
 }
