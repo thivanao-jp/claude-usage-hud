@@ -55,8 +55,14 @@
       {
         "from": "resources/",
         "to": "resources/"
+      },
+      {
+        "from": "NOTICE",
+        "to": "NOTICE"
       }
     ],
+    "afterPack": "build/verify-notice.js",
+    "afterAllArtifactBuild": "build/verify-notice.js",
     "afterSign": "build/notarize.js",
     "mac": {
       "category": "public.app-category.utilities",

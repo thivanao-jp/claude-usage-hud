@@ -45,6 +45,7 @@ contextBridge.exposeInMainWorld('api', {
   },
   setIgnoreMouseEvents: (ignore: boolean) => ipcRenderer.send('set-ignore-mouse-events', ignore),
   setWindowOpacity: (opacity: number) => ipcRenderer.send('set-window-opacity', opacity),
+  sampleUltraHover: () => ipcRenderer.send('sample-ultra-hover'),
   // cc-pace-meter
   getCcPaceData: () => ipcRenderer.invoke('get-cc-pace-data'),
   // Beta providers

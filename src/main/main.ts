@@ -33,9 +33,11 @@ import { calculateCodexPace } from './codexPaceMeter'
 import { getPricingCatalogSnapshot, initializeModelPricing } from './modelPricing'
 import { buildLocalUsagePayload } from './localUsagePayload'
 import { displaySignature, findDisplayByOrigin, fitIntoWorkArea, upsertLayout, type DisplayInfo } from './displayLayouts'
+import { pointerOverBounds, UltraHoverController } from './ultraHoverHide'
 
 // ---- Screenshot / Debug Mock Mode ----
 // README用スクリーンショット生成のための開発専用モード。パッケージ済みアプリでは絶対に有効化されない。
+// 撮影中は Ultra のホバー非表示を動かさない（カーソル位置で不透明度やクリック透過を変えない）。
 const SCREENSHOT_MODE = !app.isPackaged && process.env.HUD_SCREENSHOT_MODE === '1'
 // toLocaleDateString/toLocaleTimeString は OS ロケールに従うため、README用スクショの日付表記を
 // 言語版と一致させたい場合は HUD_SCREENSHOT_LOCALE=ja-JP のように明示指定する（未指定時は英語）
@@ -82,6 +84,48 @@ let updateCheckTimer: ReturnType<typeof setInterval> | null = null
 let pricingCatalogTimer: ReturnType<typeof setInterval> | null = null
 let updateDownloaded = false
 let dragRestoreTimer: ReturnType<typeof setTimeout> | null = null
+let ultraDragActive = false
+
+// Ultra のホバー非表示。hide()/show() は使わない（Spaces・フォーカス・最前面を崩さない）。
+const ultraHover = new UltraHoverController({
+  getState: () => {
+    const s = loadSettings()
+    const win = hudWindow
+    const usable = !!win && !win.isDestroyed() && win.isVisible() && !win.isMinimized()
+    let pointerInside = false
+    if (usable && win) {
+      try {
+        pointerInside = pointerOverBounds(screen.getCursorScreenPoint(), win.getBounds())
+      } catch {
+        pointerInside = false
+      }
+    }
+    return {
+      hoverHide: s.window.ultraHoverHide,
+      viewMode: s.viewMode,
+      screenshotMode: SCREENSHOT_MODE,
+      windowVisible: usable,
+      dragging: ultraDragActive,
+      pointerInside,
+      opacityPercent: s.window.opacity ?? 100,
+      clickThrough: s.window.clickThrough,
+    }
+  },
+  setOpacity: (opacity) => {
+    const win = hudWindow
+    if (!win || win.isDestroyed()) return
+    win.setOpacity(opacity)
+  },
+  setIgnoreMouseEvents: (ignore) => {
+    const win = hudWindow
+    if (!win || win.isDestroyed()) return
+    win.setIgnoreMouseEvents(ignore, { forward: true })
+  },
+  schedule: (run, ms) => setInterval(() => {
+    try { run() } catch (e) { log('ultra hover:', e) }
+  }, ms),
+  cancel: (handle) => clearInterval(handle as ReturnType<typeof setInterval>),
+})
 
 const claudeWebFetcher = new ClaudeWebFetcher()
 const copilotFetcher = new GitHubCopilotFetcher()
@@ -259,30 +303,54 @@ function createHudWindow(): BrowserWindow {
   }
 
   // ドラッグ中は不透明化（will-move は macOS のみ・ユーザー操作時のみ発火）
-  // 復元は renderer の mouseup が主系、2 秒フォールバックを副系とする
-  win.on('will-move', () => {
-    const s = loadSettings()
-    if ((s.window.opacity ?? 100) < 100) {
-      if (dragRestoreTimer) { clearTimeout(dragRestoreTimer); dragRestoreTimer = null }
-      win.setOpacity(1.0)
+  // 復元は renderer の mouseup が主系、最後の moved から 2 秒が副系。
+  // moved はドラッグの途中でも飛ぶので、ここではドラッグを終わらせない。
+  const endDrag = (): void => {
+    ultraDragActive = false
+    ultraHover.forgetPresentation()
+    ultraHover.sync()
+    // compact / detail のフォールバック。Ultra のホバー制御中は sync が不透明度を持つ。
+    if (!ultraHover.isEngaged && !win.isDestroyed()) {
+      win.setOpacity((loadSettings().window.opacity ?? 100) / 100)
     }
+  }
+  const scheduleDragEnd = (): void => {
+    if (dragRestoreTimer) clearTimeout(dragRestoreTimer)
+    dragRestoreTimer = setTimeout(() => {
+      dragRestoreTimer = null
+      endDrag()
+    }, 2000)
+  }
+
+  win.on('will-move', () => {
+    const wasHidden = ultraHover.isHidden
+    ultraDragActive = true
+    ultraHover.sync()
+    const opacity = loadSettings().window.opacity ?? 100
+    if (wasHidden || opacity < 100) {
+      win.setOpacity(1.0)
+      ultraHover.forgetPresentation()
+    }
+    scheduleDragEnd()
   })
 
   win.on('moved', () => {
     const [px, py] = win.getPosition()
-    const s = loadSettings()
-    saveWindowPosition(s.viewMode, px, py)
-    // フォールバック: renderer の mouseup が届かなかった場合に 2 秒後に復元
-    if ((s.window.opacity ?? 100) < 100) {
-      if (dragRestoreTimer) clearTimeout(dragRestoreTimer)
-      dragRestoreTimer = setTimeout(() => {
-        win.setOpacity(loadSettings().window.opacity / 100)
-        dragRestoreTimer = null
-      }, 2000)
+    saveWindowPosition(loadSettings().viewMode, px, py)
+    if (ultraDragActive) {
+      scheduleDragEnd()
+      return
     }
+    // プログラムからの移動。ホバー領域がカーソルから外れたら再表示する。
+    ultraHover.sync()
   })
 
-  win.on('closed', () => { hudWindow = null })
+  win.on('closed', () => {
+    if (dragRestoreTimer) { clearTimeout(dragRestoreTimer); dragRestoreTimer = null }
+    ultraDragActive = false
+    ultraHover.reset()
+    if (hudWindow === win) hudWindow = null
+  })
 
   return win
 }
@@ -290,14 +358,20 @@ function createHudWindow(): BrowserWindow {
 function toggleHudWindow(): void {
   if (hudWindow) {
     if (hudWindow.isVisible()) {
+      ultraDragActive = false
+      if (dragRestoreTimer) { clearTimeout(dragRestoreTimer); dragRestoreTimer = null }
       hudWindow.hide()
+      ultraHover.forgetPresentation()
+      ultraHover.sync()
     } else {
       hudWindow.show()
       hudWindow.focus()
+      ultraHover.sync()
     }
   } else {
     hudWindow = createHudWindow()
     hudWindow.show()
+    ultraHover.sync()
   }
 }
 
@@ -340,6 +414,7 @@ function switchViewMode(mode: ViewMode): void {
     saveSettings(after)
   }
 
+  ultraHover.sync()
   hudWindow.webContents.send('mode-changed', mode)
 }
 
@@ -369,6 +444,7 @@ function applyDisplayLayout(reason: string): void {
     pos = fitIntoWorkArea({ x: cx, y: cy, width: w, height: h }, displays)
   }
   hudWindow.setPosition(pos.x, pos.y)
+  ultraHover.sync()
   if (restored.restored) hudWindow.webContents.send('mode-changed', s.viewMode)
   // 作業領域の小さな変化（Dock・タスクバー）では何も動かないので、ログを増やさない
   if (!changed && pos.x === before.x && pos.y === before.y && w === before.width && h === before.height) return
@@ -397,6 +473,7 @@ function setUltraPosition(pos: UltraPosition): void {
     const { w } = getWindowSize('ultra', s)
     const { x, y } = getUltraSnapPosition(pos, w, hudWindow)
     hudWindow.setPosition(x, y)
+    ultraHover.sync()
   }
   rememberLayout(s)
   saveSettings(s)
@@ -593,6 +670,7 @@ function updateHudWindowHeight(): { w: number; h: number } | null {
     const { x, y } = getUltraSnapPosition(s.window.ultraPosition ?? 'top-right', size.w, hudWindow)
     hudWindow.setPosition(x, y)
   }
+  ultraHover.sync()
   return size
 }
 
@@ -891,7 +969,9 @@ ipcMain.handle('save-settings', (_e, settings: Settings) => {
   if (hudWindow && !hudWindow.isDestroyed()) {
     const s = loadSettings()
     hudWindow.setAlwaysOnTop(s.window.alwaysOnTop)
-    hudWindow.setOpacity(s.window.opacity / 100)
+    ultraHover.forgetPresentation()
+    ultraHover.sync()
+    if (!ultraHover.isEngaged) hudWindow.setOpacity(s.window.opacity / 100)
     const { w, h } = clampHudSize(getWindowSize(s.viewMode, s, lastUsage, lastBeta, lastCcPace))
     hudWindow.setSize(w, h)
     if (s.viewMode === 'ultra') {
@@ -921,11 +1001,22 @@ ipcMain.handle('refresh-pricing-catalog', async () => {
 ipcMain.handle('install-update', () => quitAndInstall())
 ipcMain.on('set-ignore-mouse-events', (event, ignore: boolean) => {
   const win = BrowserWindow.fromWebContents(event.sender)
-  win?.setIgnoreMouseEvents(ignore, { forward: true })
+  if (!win || win.isDestroyed()) return
+  // Ultra のホバー非表示中は main が透過を持つ。レンダラーの後追いで戻さない。
+  if (win === hudWindow && ultraHover.isEngaged) return
+  win.setIgnoreMouseEvents(ignore, { forward: true })
 })
 ipcMain.on('set-window-opacity', (event, opacity: number) => {
   const win = BrowserWindow.fromWebContents(event.sender)
-  win?.setOpacity(opacity)
+  if (!win || win.isDestroyed()) return
+  if (win === hudWindow && ultraHover.isEngaged) return
+  if (typeof opacity !== 'number' || !Number.isFinite(opacity)) return
+  win.setOpacity(opacity)
+})
+ipcMain.on('sample-ultra-hover', (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender)
+  if (!win || win !== hudWindow || win.isDestroyed()) return
+  ultraHover.notePointerActivity()
 })
 // Beta providers
 ipcMain.handle('get-beta-data', () => lastBeta)
@@ -1454,6 +1545,7 @@ if (!gotTheLock) {
     }
     hudWindow.show()
     hudWindow.focus()
+    ultraHover.sync()
     log('second-instance: brought HUD to front;', describeHudWindow())
   })
 
@@ -1520,6 +1612,7 @@ if (!gotTheLock) {
     createTray()
     hudWindow = createHudWindow()
     hudWindow.show()
+    ultraHover.sync()
     log('startup:', describeHudWindow())
     screen.on('display-added', () => onDisplayChanged('display-added'))
     screen.on('display-removed', () => onDisplayChanged('display-removed'))
@@ -1531,6 +1624,8 @@ if (!gotTheLock) {
   })
 
   app.on('before-quit', () => {
+    if (dragRestoreTimer) { clearTimeout(dragRestoreTimer); dragRestoreTimer = null }
+    ultraHover.reset()
     claudeWebFetcher.destroy()
     copilotFetcher.destroy()
     codexFetcher.destroy()

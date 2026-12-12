@@ -37,6 +37,11 @@ export interface Settings {
     opacity: number        // 10〜100
     alwaysOnTop: boolean
     clickThrough?: boolean  // バー部分をクリックスルーするか
+    /**
+     * Ultra だけ: ポインタがウィンドウに入っているあいだ非表示にして下をクリックできる。
+     * 未保存（既存ユーザーの settings.json にキーが無い）のときは true。
+     */
+    ultraHoverHide?: boolean
     compactX?: number
     compactY?: number
     detailX?: number
@@ -116,6 +121,7 @@ const defaultSettings: Settings = {
     opacity: 90,
     alwaysOnTop: true,
     clickThrough: true,
+    ultraHoverHide: true,
   },
   alerts: {},
   pace: {
@@ -138,44 +144,51 @@ function settingsPath(): string {
   return join(dir, 'settings.json')
 }
 
+/**
+ * 保存済み JSON を既定値へ重ねる。キーが無い項目（既存ユーザーの ultraHoverHide など）は既定値のまま。
+ * 明示的な false は維持する。
+ */
+export function mergeSavedSettings(saved: any): Settings {
+  const merged: Settings = {
+    ...defaultSettings,
+    ...saved,
+    tray:   { ...defaultSettings.tray,   ...(saved?.tray   ?? {}) },
+    window: { ...defaultSettings.window, ...(saved?.window ?? {}) },
+    alerts: { ...defaultSettings.alerts, ...(saved?.alerts ?? {}) },
+    pace:   { ...defaultSettings.pace,   ...(saved?.pace   ?? {}) },
+    codex:  { ...defaultSettings.codex,  ...(saved?.codex  ?? {}) },
+    betaProviders: {
+      copilot: { enabled: false, ...(saved?.betaProviders?.copilot ?? {}) },
+      grok: { enabled: false, ...(saved?.betaProviders?.grok ?? {}) },
+      agy: { enabled: false, ...(saved?.betaProviders?.agy ?? {}) },
+    },
+  }
+  // 旧フォーマットからの移行
+  if (!saved?.tray?.showFields) {
+    const t = saved?.tray ?? {}
+    merged.tray.showFields = {
+      seven_day: t.show7d ?? true,
+      seven_day_oauth_apps: t.showOauth ?? false,
+      seven_day_opus: t.showOpus ?? false,
+      seven_day_sonnet: t.showSonnet ?? false,
+      seven_day_cowork: false,
+      seven_day_omelette: false,
+      iguana_necktie: false,
+      omelette_promotional: false,
+    }
+  }
+  // v1.0: Codex はβプロバイダーから正式プロバイダー設定へ移行する。
+  if (!saved?.codex && saved?.betaProviders?.codex) merged.codex = { ...merged.codex, ...saved.betaProviders.codex }
+  return merged
+}
+
 export function loadSettings(): Settings {
   const p = settingsPath()
-  if (!existsSync(p)) return { ...defaultSettings }
+  if (!existsSync(p)) return mergeSavedSettings(null)
   try {
-    const saved = JSON.parse(readFileSync(p, 'utf-8'))
-    const merged: Settings = {
-      ...defaultSettings,
-      ...saved,
-      tray:   { ...defaultSettings.tray,   ...(saved.tray   ?? {}) },
-      window: { ...defaultSettings.window, ...(saved.window ?? {}) },
-      alerts: { ...defaultSettings.alerts, ...(saved.alerts ?? {}) },
-      pace:   { ...defaultSettings.pace,   ...(saved.pace   ?? {}) },
-      codex:  { ...defaultSettings.codex,  ...(saved.codex  ?? {}) },
-      betaProviders: {
-        copilot: { enabled: false, ...(saved.betaProviders?.copilot ?? {}) },
-        grok: { enabled: false, ...(saved.betaProviders?.grok ?? {}) },
-        agy: { enabled: false, ...(saved.betaProviders?.agy ?? {}) },
-      },
-    }
-    // 旧フォーマットからの移行
-    if (!saved.tray?.showFields) {
-      const t = saved.tray ?? {}
-      merged.tray.showFields = {
-        seven_day: t.show7d ?? true,
-        seven_day_oauth_apps: t.showOauth ?? false,
-        seven_day_opus: t.showOpus ?? false,
-        seven_day_sonnet: t.showSonnet ?? false,
-        seven_day_cowork: false,
-        seven_day_omelette: false,
-        iguana_necktie: false,
-        omelette_promotional: false,
-      }
-    }
-    // v1.0: Codex はβプロバイダーから正式プロバイダー設定へ移行する。
-    if (!saved.codex && saved.betaProviders?.codex) merged.codex = { ...merged.codex, ...saved.betaProviders.codex }
-    return merged
+    return mergeSavedSettings(JSON.parse(readFileSync(p, 'utf-8')))
   } catch {
-    return { ...defaultSettings }
+    return mergeSavedSettings(null)
   }
 }
 
