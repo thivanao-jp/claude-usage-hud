@@ -2,10 +2,40 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { mkdtemp, rm } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
+import catalog from './modelPricing.json'
 import { calcPaceCostUsd, getModelPrice, getPricingCatalogSnapshot, initializeModelPricing, resolveModelPrice } from './modelPricing'
 
 let tempDir: string | null = null
 afterAll(async () => { if (tempDir) await rm(tempDir, { recursive: true, force: true }) })
+
+// Derive the expected targets from versioned model IDs, independently of
+// familyFallbacks and the watcher's version comparator. Legacy 3.x IDs are reversed.
+const versions = new Map<string, string[]>()
+for (const id of Object.keys(catalog.models)) {
+  const family = /^claude-([a-z]+)-\d+(?:-\d+)?$/.exec(id)?.[1]
+  if (!family) continue
+  const ids = versions.get(family) ?? []
+  ids.push(id)
+  versions.set(family, ids)
+}
+
+type Rates = { in: number; out: number; cw5m: number; cw1h: number; cr: number }
+function expectedRates(raw: Rates) {
+  const rates = { input: raw.in, output: raw.out, cacheWrite5m: raw.cw5m, cacheWrite1h: raw.cw1h, cacheRead: raw.cr }
+  for (const [field, value] of Object.entries(rates)) {
+    expect(value, field).toBeGreaterThan(0)
+    expect(value, field).toBeLessThan(1)
+  }
+  return rates
+}
+
+function expectedPrice(raw: Rates & { longContext?: Rates & { overPromptTokens: number } }) {
+  const base = expectedRates(raw)
+  if (!raw.longContext) return base
+  const { overPromptTokens } = raw.longContext
+  expect(Number.isSafeInteger(overPromptTokens) && overPromptTokens > 0).toBe(true)
+  return { ...base, longContext: { ...expectedRates(raw.longContext), overPromptTokens } }
+}
 
 describe('model pricing', () => {
   it('prices Opus 5.5 separately from Opus 5, including its 0.05x cache reads', () => {
@@ -83,11 +113,24 @@ describe('model pricing', () => {
     expect(opus).toBeCloseTo(500_000 * 4e-6, 9)
   })
 
-  it('uses an explicit family fallback instead of silently returning zero', () => {
-    const resolution = resolveModelPrice('claude-opus-6-preview')
-    expect(resolution.match).toBe('family-fallback')
-    expect(resolution.matchedPrefix).toBe('claude-opus-5-5')
-    expect(resolution.price?.output).toBe(20e-6)
+  it('declares exactly one fallback for every modern family', () => {
+    expect(Object.keys(catalog.familyFallbacks).sort()).toEqual([...versions.keys()].sort())
+  })
+
+  it.each(Object.entries(catalog.models))('uses the exact entry for %s', (id, raw) => {
+    expect(resolveModelPrice(id)).toEqual({
+      match: 'exact-prefix', matchedPrefix: id, price: expectedPrice(raw),
+    })
+  })
+
+  it.each([...versions])('prices unknown %s versions at the newest registered rate', (family, ids) => {
+    const newest = [...ids].sort(new Intl.Collator('en', { numeric: true }).compare).pop()!
+    expect(catalog.familyFallbacks).toHaveProperty(family, newest)
+    const nextMajor = Number(newest.split('-')[2]) + 1
+    expect(resolveModelPrice(`claude-${family}-${nextMajor}-preview`)).toEqual({
+      match: 'family-fallback', matchedPrefix: newest,
+      price: expectedPrice(catalog.models[newest as keyof typeof catalog.models]),
+    })
   })
 
   it('still marks an unrecognizable model as unpriced', () => {

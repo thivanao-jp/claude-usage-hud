@@ -28,24 +28,25 @@ const SOURCE_PATH = argValue('--source')
 
 /** "$0.20 / MTok<sup>1</sup>" → 1トークンあたりのドル */
 export function parsePerToken(cell) {
-  const m = cell.replace(/<[^>]+>/g, '').match(/\$\s*([0-9]+(?:\.[0-9]+)?)\s*\/\s*MTok/i)
-  if (!m) throw new Error(`price cell not understood: ${cell.trim()}`)
-  return Number((Number(m[1]) / 1_000_000).toPrecision(12))
+  const m = cell.trim().match(/^\$\s*([0-9]+(?:\.[0-9]+)?)\s*\/\s*MTok(?:\s*<sup>\d+<\/sup>)?$/i)
+  const value = m && Number(`${m[1]}e-6`)
+  if (!value || value >= 1) throw new Error(`price cell not understood: ${cell.trim()}`)
+  return value
 }
 
 /** "Claude Mythos 5.2 ([limited availability](...))" → { id, tier } */
 export function parseModelName(cell) {
-  let name = cell.trim()
-  const tierMatch = name.match(/\(for prompts (up to|over) ([0-9,]+) tokens\)/i)
+  // 掲載状態のリンクのみ外す。未知の料金条件を基本料金として扱わない。
+  const name = cell.replace(/\(\[[^\]]*\]\([^)]+\)\)/g, '').trim()
+  const tierMatch = name.match(/\(for prompts (up to|over) (\d+|\d{1,3}(?:,\d{3})+) tokens\)$/i)
   const tier = tierMatch ? { kind: tierMatch[1].toLowerCase() === 'over' ? 'over' : 'base', tokens: Number(tierMatch[2].replace(/,/g, '')) } : null
-  // 括弧書き（注記・リンク）を外す。リンク文中の括弧も含めて取り除く
-  name = name.replace(/\(\[[^\]]*\]\([^)]*\)\)/g, '').replace(/\([^)]*\)/g, '').replace(/\s+/g, ' ').trim()
-  const m = name.match(/^Claude ([A-Za-z]+) ([0-9]+(?:\.[0-9]+)?)$/)
+  if (tier && (!Number.isSafeInteger(tier.tokens) || tier.tokens <= 0)) throw new Error(`invalid tier: ${name}`)
+  const m = name.slice(0, tierMatch?.index).trim().match(/^Claude ([A-Za-z]+) ([0-9]+(?:\.[0-9]+)?)$/)
   if (!m) throw new Error(`model name not understood: ${cell.trim()}`)
   const family = m[1].toLowerCase()
   const version = m[2]
   // Claude 3 世代は "claude-3-5-haiku" の順（APIのモデルIDの並びに合わせる）
-  const id = version.startsWith('3')
+  const id = version.split('.')[0] === '3'
     ? `claude-${version.replace('.', '-')}-${family}`
     : `claude-${family}-${version.replace('.', '-')}`
   return { id, family, version, tier }
@@ -59,18 +60,19 @@ export function parsePricingPage(markdown) {
   const end = rest.search(/\n## /)
   const section = end >= 0 ? rest.slice(0, end) : rest
 
-  const rows = section.split('\n').filter(l => /^\|\s*Claude /.test(l))
-  if (rows.length < 5) throw new Error(`too few model rows (${rows.length}); page format may have changed`)
-
   // 列の並び（Base input / 5m cache writes / 1h cache writes / Cache hits / Output）を見出しで確認する
-  const header = section.split('\n').find(l => /^\|\s*Model\s*\|/.test(l)) ?? ''
+  const [header = '', separator = '', ...rows] = section.split('\n').map(l => l.trim()).filter(l => l.includes('|'))
   const cols = header.split('|').map(c => c.trim().toLowerCase())
   const expected = ['model', 'base input tokens', '5m cache writes', '1h cache writes', 'cache hits and refreshes', 'output tokens']
-  if (expected.some((e, i) => cols[i + 1] !== e)) throw new Error(`unexpected table header: ${header}`)
+  if (cols[0] || cols.at(-1) || cols.length !== expected.length + 2 || expected.some((e, i) => cols[i + 1] !== e)
+    || !/^\|(?:\s*:?-+:?\s*\|){6}$/.test(separator)) throw new Error(`unexpected table header: ${header}`)
+  if (rows.length < 5) throw new Error(`too few model rows (${rows.length}); page format may have changed`)
 
   const models = {}
+  const thresholds = new Map()
   for (const row of rows) {
     const cells = row.split('|').slice(1, -1)
+    if (cells.length !== expected.length || !row.startsWith('|') || !row.endsWith('|')) throw new Error(`unexpected model row: ${row}`)
     const { id, family, version, tier } = parseModelName(cells[0])
     const price = {
       in: parsePerToken(cells[1]),
@@ -80,11 +82,18 @@ export function parsePricingPage(markdown) {
       cr: parsePerToken(cells[4]),
     }
     models[id] ??= { family, version }
-    if (tier?.kind === 'over') models[id].longContext = { overPromptTokens: tier.tokens, ...price }
-    else models[id].price = price
+    if (tier?.kind === 'over') {
+      if (models[id].longContext) throw new Error(`duplicate long-context row for ${id}`)
+      models[id].longContext = { overPromptTokens: tier.tokens, ...price }
+    } else {
+      if (models[id].price) throw new Error(`duplicate base price row for ${id}`)
+      models[id].price = price
+      if (tier) thresholds.set(id, tier.tokens)
+    }
   }
   for (const [id, m] of Object.entries(models)) {
     if (!m.price) throw new Error(`base price row missing for ${id}`)
+    if (thresholds.get(id) !== m.longContext?.overPromptTokens) throw new Error(`incomplete or mismatched tiers for ${id}`)
   }
   return models
 }
@@ -174,7 +183,7 @@ export function diffCatalog(catalog, page, today) {
   const fallbackChanges = []
   const newest = {}
   for (const [id, m] of Object.entries(page)) {
-    if (m.version.startsWith('3')) continue
+    if (m.version.split('.')[0] === '3') continue
     if (!newest[m.family] || compareVersion(m.version, newest[m.family].version) > 0) newest[m.family] = { id, version: m.version }
   }
   for (const [family, n] of Object.entries(newest)) {
