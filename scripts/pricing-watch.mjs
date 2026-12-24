@@ -6,14 +6,13 @@
 //   node scripts/pricing-watch.mjs --summary out.md 差分の説明をMarkdownで書き出す（PR本文用）
 //   node scripts/pricing-watch.mjs --source page.md 取得済みのページを使う（テスト用）
 //
-// 単価表は main にマージした時点でインストール済みのアプリへ配信されるため、
-// このスクリプトは書き換えるだけで、マージは人（またはレビュー後のClaude）が行う前提。
+// --write はローカルファイルのみ更新する。定時配信の検証と PR 操作は pricing-publish.mjs が担当する。
 
 import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 
-const PRICING_URL = 'https://platform.claude.com/docs/en/about-claude/pricing'
+export const PRICING_URL = 'https://platform.claude.com/docs/en/about-claude/pricing'
 const here = dirname(fileURLToPath(import.meta.url))
 const CATALOG_PATH = join(here, '..', 'src', 'main', 'modelPricing.json')
 
@@ -231,13 +230,22 @@ function summaryMarkdown({ added, changed, fallbackChanges }) {
   return lines.join('\n') + '\n'
 }
 
+export async function fetchPricingPage() {
+  const response = await fetch(`${PRICING_URL}.md`, {
+    redirect: 'error',
+    headers: { 'user-agent': 'claude-usage-hud-pricing-watch' },
+    signal: AbortSignal.timeout(30_000),
+  })
+  if (!response.ok) throw new Error(`fetch failed: HTTP ${response.status}`)
+  const markdown = await response.text()
+  if (Buffer.byteLength(markdown) > 512 * 1024) throw new Error('official pricing document is too large')
+  return markdown
+}
+
 async function main() {
   const markdown = SOURCE_PATH
     ? readFileSync(SOURCE_PATH, 'utf8')
-    : await fetch(`${PRICING_URL}.md`, { headers: { 'user-agent': 'claude-usage-hud-pricing-watch' } }).then(async r => {
-      if (!r.ok) throw new Error(`fetch failed: HTTP ${r.status}`)
-      return r.text()
-    })
+    : await fetchPricingPage()
 
   const page = parsePricingPage(markdown)
   const catalog = JSON.parse(readFileSync(CATALOG_PATH, 'utf8'))
